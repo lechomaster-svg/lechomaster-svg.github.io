@@ -157,12 +157,16 @@ button:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
 
   <details class="rankbox" id="rankBox">
     <summary>🏆 Ranking</summary>
+    <div class="chips" id="rankTabs" style="margin-top:10px">
+      <button type="button" class="wide" data-rm="story">Treść książki</button>
+      <button type="button" class="wide" data-rm="words">Trudne słowa</button>
+    </div>
     <ol class="rank" id="rankList"></ol>
     <p class="hint" id="rankInfo"></p>
   </details>
   </div>
 
-  <p class="hint">wersja 27.11c · 15 pytań<br>Marcin Lechowicz</p>
+  <p class="hint">wersja 2.12 · osobne rankingi<br>Marcin Lechowicz</p>
 </main>
 
 <script>
@@ -354,7 +358,7 @@ function makeQueue(){
 }
 
 function renderToggles(){ document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode))); }
-document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { mode = b.dataset.mode; saveSettings(); renderToggles(); newRound(); });
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { mode = b.dataset.mode; saveSettings(); renderToggles(); newRound(); rankMode = mode; if ($('rankBox').open) loadRank(mode); });
 
 function fmtTime(sec){ const s = Math.round(sec); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }
 function lap(){ if (qStart){ secs += Math.min(120, (Date.now() - qStart) / 1000); qStart = 0; } }
@@ -362,8 +366,8 @@ function lap(){ if (qStart){ secs += Math.min(120, (Date.now() - qStart) / 1000)
 function startRound(tasks, isRepeat){
   secs = 0; qStart = 0;
   clearTimeout(timer); timer = null;
-  // Only full, fresh rounds of "Treść książki" count for the ranking
-  ranked = false; rankable = !isRepeat && mode === 'story' && tasks.length === ROUND;
+  // Only full, fresh rounds count; each mode has its own ranking
+  ranked = false; rankable = !isRepeat && tasks.length === (mode === 'words' ? WORDS.length : ROUND);
   $('rankForm').hidden = true; $('rankMsg').hidden = true;
   queue = tasks; idx = 0; good = 0; bad = 0; wrong = [];
   $('summary').hidden = true; $('game').hidden = false;
@@ -435,18 +439,21 @@ function finish(){
   });
   const rm = $('rankMsg');
   if (rankable && !ranked){ $('rankForm').hidden = false; rm.hidden = true; }
-  else if (mode === 'words'){ $('rankForm').hidden = true; rm.hidden = false; rm.textContent = 'Do rankingu liczą się rundy „Treść książki”.'; }
   else { $('rankForm').hidden = true; rm.hidden = true; }
 }
 
 /* ---- shared online ranking (Supabase, table quiz_scores, one row per finished round) ---- */
 const RANK = { url: 'https://gmrkbgttpmyutjetotqb.supabase.co', key: 'sb_publishable_YY9S71fMeWZBeNvc7QrDww_A_SQ6PKc', quiz: 'karolcia' };
-let rankReq = 0;
+let rankReq = 0, rankMode = mode;
+// Separate rankings: book questions (only full 15-question rounds) and hard words
+function quizKey(m){ return m === 'words' ? 'karolcia-slowka' : RANK.quiz; }
 function rankHeaders(){ return RANK.key.startsWith('eyJ') ? { apikey: RANK.key, Authorization: 'Bearer ' + RANK.key } : { apikey: RANK.key }; }
-async function loadRank(){
+async function loadRank(m){
+  rankMode = m || mode;
+  document.querySelectorAll('#rankTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rm === rankMode)));
   const l = $('rankList'), info = $('rankInfo'), my = ++rankReq; l.innerHTML = ''; info.textContent = 'Wczytuję…';
   try {
-    const q = cols => fetch(RANK.url + '/rest/v1/quiz_scores?select=' + cols + '&quiz=eq.' + RANK.quiz + '&order=created_at.asc&limit=3000', { headers: rankHeaders() });
+    const q = cols => fetch(RANK.url + '/rest/v1/quiz_scores?select=' + cols + '&quiz=eq.' + quizKey(rankMode) + (rankMode === 'story' ? '&total=eq.' + ROUND : '') + '&order=created_at.asc&limit=3000', { headers: rankHeaders() });
     let res = await q('name,good,total,seconds,created_at');
     if (res.status === 400) res = await q('name,good,total,created_at'); // no "seconds" column yet
     if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
@@ -468,7 +475,7 @@ async function loadRank(){
       const sc = document.createElement('span'); sc.className = 'sc'; sc.textContent = isFinite(x.sec) ? `${x.good}/${x.total} · ${fmtTime(x.sec)}` : `${x.good}/${x.total}`;
       li.append(a, n, sc); l.appendChild(li);
     });
-    info.textContent = top.length ? 'Liczy się najlepszy wynik każdej osoby. Przy tej samej liczbie punktów wyżej jest szybszy czas.' : 'Brak wyników. Bądź pierwszy!';
+    info.textContent = top.length ? (rankMode === 'words' ? 'Ranking „Trudne słowa”. ' : 'Ranking „Treść książki” (rundy po ' + ROUND + ' pytań). ') + 'Liczy się najlepszy wynik każdej osoby. Przy tej samej liczbie punktów wyżej jest szybszy czas.' : 'Brak wyników w tym rankingu. Bądź pierwszy!';
   } catch (e) { if (my !== rankReq) return; info.textContent = 'Nie udało się wczytać rankingu (' + e.message + ').'; }
 }
 $('rankForm').onsubmit = async e => {
@@ -480,17 +487,18 @@ $('rankForm').onsubmit = async e => {
     const post = row => fetch(RANK.url + '/rest/v1/quiz_scores', { method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }, rankHeaders()),
       body: JSON.stringify(row) });
-    const row = { name, quiz: RANK.quiz, good, total: queue.length };
+    const row = { name, quiz: quizKey(mode), good, total: queue.length };
     let res = await post(Object.assign({ seconds: Math.max(1, Math.round(secs * 10) / 10) }, row));
     if (res.status === 400) res = await post(row); // no "seconds" column yet
     if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
     ranked = true; $('rankForm').hidden = true;
     const m = $('rankMsg'); m.hidden = false; m.textContent = 'Dodano do rankingu! Zobacz niżej.';
-    const box = $('rankBox'); if (box.open) loadRank(); else box.open = true;
+    const box = $('rankBox'); rankMode = mode; if (box.open) loadRank(mode); else box.open = true;
   } catch (e) { btn.textContent = 'Nie udało się. Spróbuj ponownie'; const m = $('rankMsg'); m.hidden = false; m.textContent = 'Błąd: ' + e.message; }
   btn.disabled = false; if (!ranked) setTimeout(() => { btn.textContent = '🏆 Dodaj do rankingu'; }, 2500); else btn.textContent = '🏆 Dodaj do rankingu';
 };
-$('rankBox').addEventListener('toggle', () => { if ($('rankBox').open) loadRank(); });
+$('rankBox').addEventListener('toggle', () => { if ($('rankBox').open) loadRank(rankMode); });
+document.querySelectorAll('#rankTabs button').forEach(b => b.onclick = () => loadRank(b.dataset.rm));
 
 $('nextBtn').onclick = next;
 $('spkBtn').onclick = sayTask;
