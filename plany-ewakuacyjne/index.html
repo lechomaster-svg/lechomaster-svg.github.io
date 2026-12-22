@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.10 (2026-12-22)
+  v2.11 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.10 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.11 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -774,12 +774,13 @@ const fmtStamp = t => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleS
 async function loadVersions() {
   try { VIDX = JSON.parse(new TextDecoder().decode(await fetchDec("versions.json"))); } catch (e) { VIDX = { floors: {} }; }
 }
+const vnum = (L, v) => L.indexOf(v) + 1;
 function buildVersionList() {
   const sel_ = $("ver"), L = (VIDX.floors[F.id] || []).slice().reverse();
   sel_.innerHTML = "";
   L.forEach((v, i) => {
     const o = document.createElement("option"); o.value = v.file;
-    o.textContent = `v${v.n} – ${fmtStamp(v.stamp)}` + (v.note ? ` – ${v.note}` : "") + (i === 0 ? " (aktualna)" : "");
+    o.textContent = `v${L.length - i} – ${fmtStamp(v.stamp)}` + (v.note ? ` – ${v.note}` : "") + (i === 0 ? " (aktualna)" : "");
     sel_.appendChild(o);
   });
   if (!L.length) { const o = document.createElement("option"); o.textContent = "brak zapisanych wersji"; sel_.appendChild(o); }
@@ -788,7 +789,7 @@ function buildVersionList() {
 async function pickVersion() {
   const sel_ = $("ver"), file = sel_.value, L = VIDX.floors[F.id] || [], v = L.find(x => x.file === file);
   if (!v) return;
-  if (unsavedFloors().includes(F.id) && !confirm(`Na tym piętrze masz zmiany niezapisane na stałe. Wczytać wersję v${v.n}? (Można cofnąć Ctrl+Z / Cofnij.)`)) {
+  if (unsavedFloors().includes(F.id) && !confirm(`Na tym piętrze masz zmiany niezapisane na stałe. Wczytać wersję v${vnum(L, v)}? (Można cofnąć Ctrl+Z / Cofnij.)`)) {
     sel_.value = sel_.dataset.prev; return;
   }
   try {
@@ -801,7 +802,7 @@ async function pickVersion() {
     alert("Nie udało się wczytać wersji: " + e.message); sel_.value = sel_.dataset.prev; return;
   }
   busy(false); $("busy").textContent = "Przygotowuję plik…"; draw();
-  if (v !== L[L.length - 1]) $("st").textContent = `Wczytano wersję v${v.n}. Kliknij „Zapisz na stałe”, aby przywrócić ją jako nową wersję. ` + $("st").textContent;
+  if (v !== L[L.length - 1]) $("st").textContent = `Wczytano wersję v${vnum(L, v)}. Kliknij „Zapisz na stałe”, aby przywrócić ją jako nową wersję. ` + $("st").textContent;
 }
 
 // ------------------------------------------------------------------ permanent save (GitHub API)
@@ -911,14 +912,14 @@ async function deleteVersion() {
   if (!v) return;
   if (L.length < 2) { alert("To jedyna wersja tego piętra – nie można jej usunąć."); return; }
   const latest = v === L[L.length - 1];
-  if (!confirm(`Usunąć na stałe wersję v${v.n} (${fmtStamp(v.stamp)}${v.note ? " – " + v.note : ""}) piętra ${F.name}?` +
-    (latest ? `\n\nTo wersja aktualna – aktualną stanie się v${L[L.length - 2].n}.` : "") + "\n\nTej operacji nie da się cofnąć na stronie.")) return;
+  if (!confirm(`Usunąć na stałe wersję v${vnum(L, v)} (${fmtStamp(v.stamp)}${v.note ? " – " + v.note : ""}) piętra ${F.name}?` +
+    (latest ? `\n\nTo wersja aktualna – aktualną stanie się v${L.length - 1}.` : "") + "\n\nTej operacji nie da się cofnąć na stronie.")) return;
   let tok = await getToken(false);
   if (!tok) return;
   busy(true); $("busy").textContent = "Usuwam wersję…";
   try {
     let prev = null;
-    const idx = await repoCommit(tok, `Plany ewakuacyjne: usunięcie ${F.name} v${v.n}`, async (idx, put, rm) => {
+    const idx = await repoCommit(tok, `Plany ewakuacyjne: usunięcie ${F.name} v${vnum(L, v)}`, async (idx, put, rm) => {
       const RL = idx.floors[F.id] = (idx.floors[F.id] || []);
       const i = RL.findIndex(x => x.file === file);
       if (i < 0) throw new Error("tej wersji już nie ma (ktoś ją usunął?)");
@@ -944,7 +945,7 @@ async function deleteVersion() {
     }
     VIDX = idx; buildVersionList(); redraw();
     busy(false); $("busy").textContent = "Przygotowuję plik…";
-    alert(`Wersja v${v.n} usunięta ✓`);
+    alert(`Wersja v${vnum(L, v)} usunięta ✓ – pozostałe wersje mają teraz kolejne numery.`);
   } catch (e) {
     busy(false); $("busy").textContent = "Przygotowuję plik…";
     if (e.status === 401 || e.status === 403) { try { localStorage.removeItem(TOK_STORE); } catch (x) {} alert("GitHub odrzucił klucz – przy następnym zapisie podaj nowy."); }
