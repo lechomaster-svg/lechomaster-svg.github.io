@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.12 (2026-12-22)
+  v2.13 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.12 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.13 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -475,12 +475,15 @@ function doRedo() { if (!redo.length) return; undo.push(snapshot()); restore(red
 
 // ------------------------------------------------------------------ hit test
 function hit(x, y) {
+  // distance from point to box (0 = inside); exact hits win, otherwise the nearest within tolerance
   const t = (2 + touchTol) / z;
-  const inB = b => x >= b[0] - t && x <= b[2] + t && y >= b[1] - t && y <= b[3] + t;
-  for (let i = F.rooms.length - 1; i >= 0; i--) if (inB(roomBox(F.rooms[i]))) return ["room", F.rooms[i]];
-  for (let i = F.signs.length - 1; i >= 0; i--) if (inB(signBox(F.signs[i]))) return ["sign", F.signs[i]];
-  if (inB(descBox(F))) return ["desc", F.desc];
-  return null;
+  const dist = b => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
+  let best = null;
+  const consider = (kind, o, b) => { const d = dist(b); if (d <= t && (!best || d < best[0])) best = [d, kind, o]; };
+  for (let i = F.rooms.length - 1; i >= 0; i--) consider("room", F.rooms[i], roomBox(F.rooms[i]));
+  for (let i = F.signs.length - 1; i >= 0; i--) consider("sign", F.signs[i], signBox(F.signs[i]));
+  consider("desc", F.desc, descBox(F));
+  return best ? [best[1], best[2]] : null;
 }
 const yKey = () => selKind === "desc" ? "y0" : "y";
 function snapVal(v, key) {
@@ -492,7 +495,7 @@ function snapVal(v, key) {
 }
 
 // ------------------------------------------------------------------ pointer
-let lastTap = 0, touchTol = 0;
+let lastTap = 0, lastTapObj = null, touchTol = 0;
 const pts = new Map();             // active touch pointers (for pinch)
 let pinch = null;
 function pinchState() {
@@ -517,7 +520,13 @@ cv.addEventListener("pointerdown", e => {
   if (mode) {
     const [kind, dflt] = mode;
     const o = Object.assign(clone(dflt), { x: +x.toFixed(2), y: +y.toFixed(2) });
-    if (kind === "room") { roomDialog(o, true); return; }
+    if (kind === "room") {
+      // new label gets the font used most on this floor
+      const cnt = {}; for (const r of F.rooms) { const k = r.fs + "|" + r.gap; cnt[k] = (cnt[k] || 0) + 1; }
+      const top = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0];
+      if (top) { const [fs, gap] = top[0].split("|").map(Number); o.fs = fs; o.gap = gap; }
+      roomDialog(o, true); return;
+    }
     pushUndo(); F.signs.push(o); sel = o; selKind = "sign"; changed(); return;
   }
   const h = hit(x, y);
@@ -527,8 +536,8 @@ cv.addEventListener("pointerdown", e => {
   cv.setPointerCapture(e.pointerId); redraw();
   // double tap / double click
   const now = Date.now();
-  if (now - lastTap < 350 && e.pointerType !== "mouse") { if (selKind === "room") roomDialog(sel, false); else if (selKind === "desc") descDialog(); drag = null; }
-  lastTap = now;
+  if (now - lastTap < 350 && e.pointerType !== "mouse" && lastTapObj === sel) { if (selKind === "room") roomDialog(sel, false); else if (selKind === "desc") descDialog(); drag = null; }
+  lastTap = now; lastTapObj = sel;
 });
 cv.addEventListener("pointermove", e => {
   if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -669,7 +678,7 @@ function roomDialog(o, isNew) {
     const num = $("rNum").value.trim(), ppl = $("rPpl").value.trim(), fs = parseFloat(String($("rFs").value).replace(",", "."));
     if (!num || (ppl && !/^\d+$/.test(ppl)) || !(fs > 0)) { alert("Sprawdź numer, liczbę osób i wielkość czcionki."); return; }
     pushUndo();
-    if (fs !== o.fs) o.gap = +(fs * 1.1).toFixed(2);
+    if (fs !== o.fs && o.fs) o.gap = +(o.gap * fs / o.fs).toFixed(2);
     Object.assign(o, { num, ppl: ppl ? +ppl : null, fs });
     if (isNew) { F.rooms.push(o); sel = o; selKind = "room"; }
     changed();
@@ -701,10 +710,13 @@ function descDialog() {
 }
 
 // ------------------------------------------------------------------ export
+// iOS Safari refuses canvases over 16,777,216 px -> keep export under ~16 Mpx
 function fullCanvas(d) {
-  const c = document.createElement("canvas"); c.width = Math.round(d.W * BG_SCALE); c.height = Math.round(d.H * BG_SCALE);
-  renderFloor(c.getContext("2d"), d, BG_SCALE); return c;
+  const k = Math.min(BG_SCALE, Math.sqrt(16e6 / (d.W * d.H)));
+  const c = document.createElement("canvas"); c.width = Math.floor(d.W * k); c.height = Math.floor(d.H * k);
+  renderFloor(c.getContext("2d"), d, k); return c;
 }
+const exportFail = () => { busy(false); alert("Nie udało się utworzyć pliku (za mało pamięci w przeglądarce?). Spróbuj ponownie."); };
 function download(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -712,7 +724,7 @@ function download(blob, name) {
 function busy(on) { $("busy").style.display = on ? "flex" : "none"; }
 function exportPng() {
   busy(true);
-  setTimeout(() => fullCanvas(F).toBlob(b => { busy(false); download(b, EXPORT_NAMES[F.id] + ".png"); }, "image/png"), 30);
+  setTimeout(() => fullCanvas(F).toBlob(b => { if (!b) return exportFail(); busy(false); download(b, EXPORT_NAMES[F.id] + ".png"); }, "image/png"), 30);
 }
 // Minimal PDF writer: one A3 landscape page with an embedded JPEG (no external libraries)
 function exportPdf() {
@@ -720,6 +732,7 @@ function exportPdf() {
   setTimeout(() => {
     const c = fullCanvas(F);
     c.toBlob(async b => {
+      if (!b) return exportFail();
       const jpg = new Uint8Array(await b.arrayBuffer());
       const pw = 1190.55, ph = 841.89, k = Math.min(pw / c.width, ph / c.height);
       const iw = c.width * k, ih = c.height * k, ox = (pw - iw) / 2, oy = (ph - ih) / 2;
