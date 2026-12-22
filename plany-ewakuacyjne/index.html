@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.13 (2026-12-22)
+  v2.14 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.13 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.14 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -292,11 +292,13 @@ function logout() {
 // ------------------------------------------------------------------ helpers
 const isSumRow = lab => lab.trim().toLowerCase().startsWith("przewidywana liczba osób na kondygnacji");
 const peopleSum = d => d.rooms.reduce((s, r) => s + (r.ppl || 0), 0);
+// m2 / m3 (also m^2, m^3) -> m² / m³
+const sup = t => t.replace(/(?<![A-Za-zÀ-ž])(k?m|cm)\^?([23])(?![\d,.]?\d)/g, (_, u, n) => u + (n === "2" ? "²" : "³"));
 function descRows(d) {
   const s = String(peopleSum(d));
   return d.desc.rows.map(([lab, val]) => {
     if (isSumRow(lab) && !val.includes("{suma}")) val = /\d/.test(val) ? val.replace(/\d+/, "{suma}") : "{suma}";
-    return [lab, val.split("{suma}").join(s)];
+    return [sup(lab), sup(val.split("{suma}").join(s))];
   });
 }
 const clone = o => JSON.parse(JSON.stringify(o));
