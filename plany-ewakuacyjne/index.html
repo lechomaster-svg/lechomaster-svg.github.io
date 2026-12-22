@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.4 (2026-12-22)
+  v2.5 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -93,6 +93,7 @@
   <a class="home" href="/">⌂</a>
   <label>Plan: <select id="floor"></select></label>
   <label>Wersja: <select id="ver" style="max-width:260px"></select></label>
+  <button id="bVerDel" title="Usuwa wybraną wersję z listy i ze strony">🗑 Usuń wersję</button>
   <span class="sep"></span>
   <button id="bUndo" title="Ctrl+Z">Cofnij</button>
   <button id="bRedo" title="Ctrl+Y">Ponów</button>
@@ -175,7 +176,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.4 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.5 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -830,6 +831,73 @@ async function commitPlans() {
   }
 }
 
+// shared: read latest index from repo, apply change, write files in one commit
+async function repoCommit(tok, message, mutate) {
+  const ref = await gh(tok, "GET", `git/ref/heads/${GH.branch}`);
+  const head = await gh(tok, "GET", `git/commits/${ref.object.sha}`);
+  let idx = clone(VIDX);
+  try {
+    const f = await gh(tok, "GET", `contents/${GH.dir}/versions.json.enc?ref=${GH.branch}`);
+    const raw = unb64(f.content.replace(/\s/g, ""));
+    idx = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, KEY, raw.slice(12))));
+  } catch (e) { if (e.status && e.status !== 404) throw e; }
+  const tree = [];
+  const put = async (path, u8) => {
+    const blob = await gh(tok, "POST", "git/blobs", { content: b64(u8), encoding: "base64" });
+    tree.push({ path: `${GH.dir}/${path}`, mode: "100644", type: "blob", sha: blob.sha });
+  };
+  const rm = path => tree.push({ path: `${GH.dir}/${path}`, mode: "100644", type: "blob", sha: null });
+  await mutate(idx, put, rm);
+  await put("versions.json.enc", await encBytes(new TextEncoder().encode(JSON.stringify(idx))));
+  const t = await gh(tok, "POST", "git/trees", { base_tree: head.tree.sha, tree });
+  const c = await gh(tok, "POST", "git/commits", { message, tree: t.sha, parents: [ref.object.sha] });
+  await gh(tok, "PATCH", `git/refs/heads/${GH.branch}`, { sha: c.sha });
+  return idx;
+}
+async function deleteVersion() {
+  const file = $("ver").value, L = VIDX.floors[F.id] || [], v = L.find(x => x.file === file);
+  if (!v) return;
+  if (L.length < 2) { alert("To jedyna wersja tego piętra – nie można jej usunąć."); return; }
+  const latest = v === L[L.length - 1];
+  if (!confirm(`Usunąć na stałe wersję v${v.n} (${fmtStamp(v.stamp)}${v.note ? " – " + v.note : ""}) piętra ${F.name}?` +
+    (latest ? `\n\nTo wersja aktualna – aktualną stanie się v${L[L.length - 2].n}.` : "") + "\n\nTej operacji nie da się cofnąć na stronie.")) return;
+  let tok = await getToken(false);
+  if (!tok) return;
+  busy(true); $("busy").textContent = "Usuwam wersję…";
+  try {
+    let prev = null;
+    const idx = await repoCommit(tok, `Plany ewakuacyjne: usunięcie ${F.name} v${v.n}`, async (idx, put, rm) => {
+      const RL = idx.floors[F.id] = (idx.floors[F.id] || []);
+      const i = RL.findIndex(x => x.file === file);
+      if (i < 0) throw new Error("tej wersji już nie ma (ktoś ją usunął?)");
+      const wasLatest = i === RL.length - 1;
+      RL.splice(i, 1); rm(`versions/${file}`);
+      if (wasLatest) {             // previous version becomes the current plan file
+        const pv = RL[RL.length - 1];
+        const fr = await gh(tok, "GET", `contents/${GH.dir}/versions/${pv.file}?ref=${GH.branch}`);
+        const raw = unb64(fr.content.replace(/\s/g, ""));
+        prev = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, KEY, raw.slice(12))));
+        await put(`${F.id}.json.enc`, raw);
+      }
+    });
+    if (prev) {
+      const hadUnsaved = unsavedFloors().includes(F.id);
+      originals[F.id] = prev;
+      if (!hadUnsaved || confirm("Wczytać do edytora nową aktualną wersję? (Twoje niezapisane zmiany na tym piętrze zostaną zastąpione.)")) {
+        pushUndo(); F.signs = clone(prev.signs); F.rooms = clone(prev.rooms); F.desc = clone(prev.desc);
+      }
+      persist();
+    }
+    VIDX = idx; buildVersionList(); redraw();
+    busy(false); $("busy").textContent = "Przygotowuję plik…";
+    alert(`Wersja v${v.n} usunięta ✓`);
+  } catch (e) {
+    busy(false); $("busy").textContent = "Przygotowuję plik…";
+    if (e.status === 401 || e.status === 403) { try { localStorage.removeItem(TOK_STORE); } catch (x) {} alert("GitHub odrzucił klucz – przy następnym zapisie podaj nowy."); }
+    else alert("Nie udało się usunąć wersji: " + e.message);
+  }
+}
+
 // ------------------------------------------------------------------ floors
 async function setFloor(id) {
   F = floors[id]; $("floor").value = id; sel = null; undo = []; redo = []; setMode(null);
@@ -862,7 +930,7 @@ async function init() {
     const o = document.createElement("option"); o.value = id; o.textContent = d.name; sel_.appendChild(o);
   }
   sel_.onchange = () => setFloor(sel_.value);
-  await loadVersions(); $("ver").onchange = pickVersion;
+  await loadVersions(); $("ver").onchange = pickVersion; $("bVerDel").onclick = deleteVersion;
   buildPalette();
   $("aRotL").onclick = () => rotate(-90); $("aRotR").onclick = () => rotate(90);
   $("aEdit").onclick = () => selKind === "room" ? roomDialog(sel, false) : descDialog();
