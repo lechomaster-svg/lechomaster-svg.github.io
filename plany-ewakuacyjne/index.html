@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<!--
+  Plany ewakuacyjne - web editor
+  v2.2 (2026-12-22)
+  Author: Marcin Lechowicz
+  Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
+  extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
+  Plan data is AES-256-GCM encrypted (PBKDF2-SHA256 key from password), decrypted in the browser.
+  Edits are kept in this browser (localStorage) and can be saved / loaded as a .json file.
+-->
+<title>Plany ewakuacyjne</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: "Carlito"; src: url("fonts/Carlito-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Carlito"; src: url("fonts/Carlito-Bold.woff2") format("woff2"); font-weight: 700; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; -webkit-text-size-adjust: 100%; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 14px; color: #1e293b; }
+  body { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 250px 1fr; grid-template-areas: "bar bar" "pal main" "st st"; }
+  #bar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 8px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
+  #bar select, #bar button, #bar label { font: inherit; }
+  #bar button { padding: 4px 10px; border: 1px solid #94a3b8; background: #fff; border-radius: 4px; cursor: pointer; }
+  #bar button:hover { background: #e0ecff; }
+  #bar .sep { width: 1px; height: 22px; background: #cbd5e1; margin: 0 4px; }
+  #bar a.home { margin-right: 6px; text-decoration: none; font-weight: 700; color: #2563eb; }
+  #pal { grid-area: pal; overflow-y: auto; padding: 6px; background: #f8fafc; border-right: 1px solid #cbd5e1; }
+  #pal h3 { margin: 2px 0 6px; font-size: 14px; }
+  #pal button { display: flex; align-items: center; gap: 8px; width: 100%; margin: 2px 0; padding: 4px 6px; border: 1px solid #e2e8f0;
+    background: #fff; border-radius: 4px; cursor: pointer; text-align: left; font: inherit; min-height: 34px; }
+  #pal button:hover { background: #eef4ff; }
+  #pal button.on { background: #cfe0fb; border-color: #3b82f6; }
+  #pal img { width: 50px; max-height: 40px; object-fit: contain; flex: none; }
+  #pal .help { color: #555; font-size: 12px; line-height: 1.45; margin-top: 10px; border-top: 1px solid #cbd5e1; padding-top: 8px; }
+  #main { grid-area: main; position: relative; overflow: hidden; background: #8a8a8a; touch-action: none; }
+  #cv { position: absolute; left: 0; top: 0; }
+  #st { grid-area: st; padding: 4px 10px; background: #f1f5f9; border-top: 1px solid #cbd5e1; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu { position: fixed; display: none; background: #fff; border: 1px solid #94a3b8; box-shadow: 2px 3px 8px rgba(0,0,0,.25); z-index: 20; min-width: 200px; padding: 3px 0; }
+  #menu div { padding: 5px 14px; cursor: pointer; }
+  #menu div:hover { background: #cce4f7; }
+  #menu hr { border: 0; border-top: 1px solid #ddd; margin: 3px 0; }
+  dialog { border: 1px solid #94a3b8; border-radius: 8px; padding: 16px; }
+  dialog h3 { margin: 0 0 10px; }
+  dialog table td { padding: 2px 4px; }
+  dialog input { font: inherit; padding: 3px 5px; }
+  dialog .btns { text-align: right; margin-top: 12px; }
+  dialog .btns button { font: inherit; padding: 4px 14px; margin-left: 6px; }
+  .auto { color: #1a73e8; font-size: 12px; }
+  #act { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); display: none; gap: 4px; padding: 5px;
+    background: rgba(255,255,255,.96); border: 1px solid #94a3b8; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.25); z-index: 5; white-space: nowrap; }
+  #act button { font: inherit; font-size: 15px; min-width: 42px; min-height: 38px; padding: 4px 9px; border: 1px solid #cbd5e1; background: #fff; border-radius: 7px; }
+  #act button.del { color: #b91c1c; }
+  #insbar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: none; z-index: 5;
+    background: #1d4ed8; color: #fff; border-radius: 20px; padding: 8px 14px; font-size: 15px; box-shadow: 0 3px 10px rgba(0,0,0,.3); white-space: nowrap; }
+  #insbar button { margin-left: 10px; font: inherit; border: 0; border-radius: 12px; padding: 3px 10px; background: #fff; color: #1d4ed8; font-weight: 700; }
+  #lock { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #fef6e4 0%, #e0f2fe 100%); }
+  #lock form { background: #fff; padding: 24px; border-radius: 14px; box-shadow: 0 8px 30px rgba(15,23,42,.15); width: min(340px, 92vw);
+    display: flex; flex-direction: column; gap: 12px; }
+  #lock h2 { margin: 0; font-size: 20px; }
+  #lock input[type=password] { font-size: 16px; padding: 9px 10px; border: 1px solid #94a3b8; border-radius: 8px; }
+  #lock button { font-size: 16px; padding: 9px; border: 0; border-radius: 8px; background: #16a34a; color: #fff; font-weight: 700; }
+  #lock .err { color: #b91c1c; min-height: 1.2em; font-size: 14px; }
+  #busy { position: fixed; inset: 0; background: rgba(255,255,255,.6); display: none; align-items: center; justify-content: center; font-size: 18px; z-index: 30; }
+  /* phones / narrow screens: toolbar scrolls sideways, palette becomes a strip at the bottom */
+  @media (max-width: 900px), (pointer: coarse) and (max-width: 1100px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto auto; grid-template-areas: "bar" "main" "pal" "st"; }
+    #bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #bar button, #bar select { min-height: 36px; font-size: 15px; flex: none; }
+    #bar label { flex: none; white-space: nowrap; }
+    #pal { border-right: 0; border-top: 1px solid #cbd5e1; padding: 4px; overflow-x: auto; overflow-y: hidden; }
+    #pal h3, #pal .help { display: none; }
+    #palList { display: flex; gap: 4px; }
+    #pal button { flex-direction: column; gap: 2px; width: 74px; min-width: 74px; height: 66px; margin: 0; padding: 3px; font-size: 10.5px;
+      line-height: 1.1; text-align: center; justify-content: center; }
+    #pal img { width: 42px; max-height: 30px; }
+    #st { font-size: 11px; padding: 2px 8px; }
+    dialog input { font-size: 16px; }          /* no iOS auto-zoom */
+    dialog { max-width: 96vw; padding: 12px; }
+    dialog table, dialog tbody, dialog tr, dialog td { display: block; }
+    #dDescT tr { margin-bottom: 6px; }
+    #dDescT input { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div id="bar">
+  <a class="home" href="/">⌂</a>
+  <label>Plan: <select id="floor"></select></label>
+  <span class="sep"></span>
+  <button id="bUndo" title="Ctrl+Z">Cofnij</button>
+  <button id="bRedo" title="Ctrl+Y">Ponów</button>
+  <button id="bDesc">Opis pod planem…</button>
+  <span class="sep"></span>
+  <button id="bPng">Eksport PNG</button>
+  <button id="bPdf">Eksport PDF</button>
+  <span class="sep"></span>
+  <button id="bSave" title="Zapisuje wszystkie plany do pliku .json">Zapisz plik</button>
+  <button id="bLoad">Wczytaj plik</button>
+  <button id="bReset" title="Przywraca oryginalny plan (tylko bieżące piętro)">Przywróć oryginał</button>
+  <span class="sep"></span>
+  <button id="bOut">−</button><button id="bIn">+</button><button id="bFit">Dopasuj</button>
+  <label style="margin-left:8px"><input type="checkbox" id="snap" checked> Przyciąganie do osi</label>
+  <button id="bHelp" style="margin-left:auto">Pomoc</button>
+  <button id="bOutL" title="Usuwa zapamiętane hasło z tego urządzenia">Wyloguj</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</div>
+<div id="pal"><h3>Wstaw:</h3><div id="palList"></div>
+  <div class="help">
+    Kliknij znak, potem miejsce na planie. Esc lub prawy przycisk kończy wstawianie.<br><br>
+    Przeciągnij – przesuń (przyciąga do osi, Alt – bez)<br>
+    Strzałki – przesuń o 1 (Shift: o 5)<br>
+    R / Shift+R – obróć<br>
+    Delete – usuń, Ctrl+D – duplikuj<br>
+    Dwuklik numeru / opisu – edycja<br>
+    Kółko – przewijanie, Ctrl+kółko – powiększenie<br>
+    Przeciąganie tła – przesuwanie widoku<br><br>
+    Zmiany zapisują się automatycznie w tej przeglądarce.
+  </div>
+</div>
+<div id="main"><canvas id="cv"></canvas>
+  <div id="act">
+    <button id="aRotL" title="Obróć w lewo">⟲</button><button id="aRotR" title="Obróć w prawo">⟳</button>
+    <button id="aEdit">Edytuj</button><button id="aChg">Zmień</button><button id="aDup">Duplikuj</button>
+    <button id="aDel" class="del">Usuń</button><button id="aX" title="Odznacz">✕</button>
+  </div>
+  <div id="insbar"><span id="insTxt"></span><button id="insEnd">Zakończ</button></div>
+</div>
+<div id="st"></div>
+<div id="menu"></div>
+<div id="busy">Przygotowuję plik…</div>
+<div id="lock"><form id="lockF" autocomplete="on">
+  <h2>🔒 Plany ewakuacyjne</h2>
+  <input type="text" name="username" value="plany" autocomplete="username" hidden>
+  <input type="password" id="pw" placeholder="Hasło" autocomplete="current-password" required autofocus>
+  <label><input type="checkbox" id="pwKeep" checked> Zapamiętaj na tym urządzeniu</label>
+  <button type="submit" id="pwGo">Otwórz</button>
+  <div class="err" id="pwErr"></div>
+</form></div>
+
+<dialog id="dRoom"><form method="dialog">
+  <h3 id="dRoomT">Numer pomieszczenia</h3>
+  <table>
+    <tr><td>Numer pomieszczenia:</td><td><input id="rNum" size="12" required></td></tr>
+    <tr><td>Liczba osób (puste = brak):</td><td><input id="rPpl" size="12" inputmode="numeric" pattern="\d*"></td></tr>
+    <tr><td>Wielkość czcionki:</td><td><input id="rFs" size="12" type="number" step="0.5" min="5" max="30"></td></tr>
+  </table>
+  <div class="btns"><button value="cancel" formnovalidate>Anuluj</button><button value="ok">OK</button></div>
+</form></dialog>
+
+<dialog id="dDesc"><form method="dialog">
+  <h3>Opis pod planem</h3>
+  <div class="auto" id="dDescSum"></div>
+  <table id="dDescT"></table>
+  <div class="btns"><button value="cancel">Anuluj</button><button value="ok">OK</button></div>
+</form></dialog>
+
+<script>
+"use strict";
+const VERSION = "v2.2 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
+document.title = `Plany ewakuacyjne ${VERSION}`;
+
+const FLOORS = ["suterena", "parter", "pietro1", "pietro2", "pietro3", "pietro4"];
+const EXPORT_NAMES = { suterena: "rzut_sutereny", parter: "rzut_parteru", pietro1: "rzut_1_pietra",
+  pietro2: "rzut_2_pietra", pietro3: "rzut_3_pietra", pietro4: "rzut_4_pietra" };
+const BG_SCALE = 4;                 // background PNGs are 4x plan units
+const STORE = "plany_ewak_v1_";     // localStorage key prefix
+const PALETTE = [
+  ["Gaśnica", "sign", { icon: "gas", w: 24, h: 24, rot: 0 }],
+  ["Hydrant", "sign", { icon: "hyd", w: 27, h: 27, rot: 0 }],
+  ["Drzwi ppoż.", "sign", { icon: "door", w: 27, h: 27, rot: 0 }],
+  ["Alarm pożarowy (ROP)", "sign", { icon: "alarm", w: 27, h: 27, rot: 0 }],
+  ["Kierunek w prawo", "sign", { icon: "R", w: 44, h: 26, rot: 0 }],
+  ["Kierunek w lewo", "sign", { icon: "L", w: 44, h: 26, rot: 0 }],
+  ["W dół w prawo", "sign", { icon: "RD", w: 44, h: 26, rot: 0 }],
+  ["W dół w lewo", "sign", { icon: "LD", w: 44, h: 26, rot: 0 }],
+  ["Pionowo, strzałka w dół", "sign", { icon: "R", w: 44, h: 26, rot: 90 }],
+  ["Pionowo, strzałka w górę", "sign", { icon: "R", w: 44, h: 26, rot: -90 }],
+  ["Wyjście ewakuacyjne", "sign", { icon: "exit", w: 41, h: 29, rot: 0 }],
+  ["Krzesło ewakuacyjne", "sign", { icon: "chair", w: 24, h: 24, rot: 0 }],
+  ["Numer pomieszczenia", "room", { num: "", ppl: null, fs: 11.5, gap: 12.65 }],
+];
+const ICON_NAMES = { gas: "Gaśnica", hyd: "Hydrant", door: "Drzwi ppoż.", alarm: "Alarm pożarowy", R: "Kierunek w prawo",
+  L: "Kierunek w lewo", RD: "W dół w prawo", LD: "W dół w lewo", exit: "Wyjście ewakuacyjne",
+  exit_wide: "Wyjście ewakuacyjne (szerokie)", chair: "Krzesło ewakuacyjne" };
+const ICON_SIZES = { gas: [24, 24], hyd: [27, 27], door: [27, 27], alarm: [27, 27], R: [44, 26], L: [44, 26], RD: [44, 26],
+  LD: [44, 26], exit: [41, 29], exit_wide: [49, 29], chair: [24, 24] };
+const FONT = "Carlito, Calibri, sans-serif";
+
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), main = $("main");
+const icons = {}, originals = {}, floors = {}, bgs = {};
+let F = null;                 // current floor data
+let z = 1, panX = 20, panY = 20;
+let mode = null, modeLabel = "";
+let sel = null, selKind = null;
+let drag = null, guides = { x: null, y: null };
+let undo = [], redo = [];
+
+// ------------------------------------------------------------------ crypto
+const KEY_STORE = "plany_ewak_key";
+let KEY = null;
+async function deriveKey(pw) {
+  const meta = await (await fetch("data/salt.json", { cache: "no-cache" })).json();
+  const salt = new Uint8Array(meta.salt.match(/../g).map(h => parseInt(h, 16)));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: meta.iter }, base, 256);
+  return { raw: new Uint8Array(bits), salt: meta.salt };
+}
+async function importKey(raw) { return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]); }
+async function fetchDec(name) {
+  const buf = new Uint8Array(await (await fetch(`data/${name}.enc`, { cache: "no-cache" })).arrayBuffer());
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, KEY, buf.slice(12));   // throws on wrong key
+}
+async function decImage(name) {
+  const url = URL.createObjectURL(new Blob([await fetchDec(name)], { type: "image/png" }));
+  try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+async function unlock() {
+  // 1) remembered key (still valid only if salt unchanged)
+  try {
+    const st = JSON.parse(localStorage.getItem(KEY_STORE) || "null");
+    if (st) {
+      const meta = await (await fetch("data/salt.json", { cache: "no-cache" })).json();
+      if (st.salt === meta.salt) {
+        KEY = await importKey(new Uint8Array(st.raw.match(/../g).map(h => parseInt(h, 16))));
+        try { await fetchDec("suterena.json"); $("lock").remove(); return; } catch (e) { KEY = null; }
+      }
+      localStorage.removeItem(KEY_STORE);
+    }
+  } catch (e) {}
+  // 2) ask for password
+  return new Promise(ok => {
+    $("lockF").onsubmit = async ev => {
+      ev.preventDefault(); $("pwErr").textContent = ""; $("pwGo").disabled = true; $("pwGo").textContent = "Sprawdzam…";
+      try {
+        const d = await deriveKey($("pw").value);
+        KEY = await importKey(d.raw);
+        await fetchDec("suterena.json");
+        if ($("pwKeep").checked) {
+          try { localStorage.setItem(KEY_STORE, JSON.stringify({ salt: d.salt, raw: [...d.raw].map(b => b.toString(16).padStart(2, "0")).join("") })); } catch (e) {}
+        }
+        $("lock").remove(); ok();
+      } catch (e) {
+        KEY = null; $("pwErr").textContent = "Nieprawidłowe hasło."; $("pw").select();
+      }
+      if ($("pwGo")) { $("pwGo").disabled = false; $("pwGo").textContent = "Otwórz"; }
+    };
+  });
+}
+function logout() {
+  if (!confirm("Wylogować? Na tym urządzeniu trzeba będzie znowu podać hasło. Twoje zmiany w planach zostają.")) return;
+  try { localStorage.removeItem(KEY_STORE); } catch (e) {}
+  location.reload();
+}
+
+// ------------------------------------------------------------------ helpers
+const isSumRow = lab => lab.trim().toLowerCase().startsWith("przewidywana liczba osób na kondygnacji");
+const peopleSum = d => d.rooms.reduce((s, r) => s + (r.ppl || 0), 0);
+function descRows(d) {
+  const s = String(peopleSum(d));
+  return d.desc.rows.map(([lab, val]) => {
+    if (isSumRow(lab) && !val.includes("{suma}")) val = /\d/.test(val) ? val.replace(/\d+/, "{suma}") : "{suma}";
+    return [lab, val.split("{suma}").join(s)];
+  });
+}
+const clone = o => JSON.parse(JSON.stringify(o));
+const snapshot = () => JSON.stringify({ signs: F.signs, rooms: F.rooms, desc: F.desc });
+function restore(s) { Object.assign(F, JSON.parse(s)); }
+function persist() {
+  try { localStorage.setItem(STORE + F.id, snapshot()); } catch (e) { /* storage full or blocked */ }
+}
+function loadImage(src) {
+  return new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = src; });
+}
+
+// ------------------------------------------------------------------ drawing
+function drawSign(c, s, k) {
+  const im = icons[s.icon]; if (!im) return;
+  c.save(); c.translate(s.x * k, s.y * k); if (s.rot) c.rotate(s.rot * Math.PI / 180);
+  c.drawImage(im, -s.w * k / 2, -s.h * k / 2, s.w * k, s.h * k); c.restore();
+}
+function drawTexts(c, d, k) {
+  c.fillStyle = "#000"; c.textBaseline = "alphabetic";
+  for (const r of d.rooms) {
+    c.textAlign = "center";
+    c.font = `700 ${r.fs * k}px ${FONT}`; c.fillText(r.num, r.x * k, r.y * k);
+    if (r.ppl !== null && r.ppl !== undefined) { c.font = `400 ${r.fs * k}px ${FONT}`; c.fillText(`(${r.ppl})`, r.x * k, (r.y + r.gap) * k); }
+  }
+  const ds = d.desc; c.textAlign = "left";
+  descRows(d).forEach(([lab, val], i) => {
+    const y = (ds.y0 + i * ds.dy) * k, x = ds.x * k;
+    c.font = `400 ${ds.fs * k}px ${FONT}`; c.fillText(lab, x, y);
+    if (val) { const w = c.measureText(lab).width; c.font = `700 ${ds.fs * k}px ${FONT}`; c.fillText(val, x + w + ds.value_gap * k, y); }
+  });
+}
+function renderFloor(c, d, k) {
+  c.fillStyle = "#fff"; c.fillRect(0, 0, d.W * k, d.H * k);
+  c.imageSmoothingQuality = "high";
+  if (bgs[d.id]) c.drawImage(bgs[d.id], 0, 0, d.W * k, d.H * k);
+  for (const s of d.signs) drawSign(c, s, k);
+  drawTexts(c, d, k);
+}
+
+// bounding boxes in plan units
+function roomBox(r) {
+  ctx.font = `700 ${r.fs}px ${FONT}`; let w = ctx.measureText(r.num).width;
+  if (r.ppl !== null && r.ppl !== undefined) { ctx.font = `400 ${r.fs}px ${FONT}`; w = Math.max(w, ctx.measureText(`(${r.ppl})`).width); }
+  const bot = r.y + (r.ppl !== null && r.ppl !== undefined ? r.gap : 0) + r.fs * 0.22;
+  return [r.x - w / 2 - 1, r.y - r.fs * 0.75 - 1, r.x + w / 2 + 1, bot + 1];
+}
+function signBox(s) {
+  const sw = s.rot % 180 ? s.h : s.w, sh = s.rot % 180 ? s.w : s.h;
+  return [s.x - sw / 2, s.y - sh / 2, s.x + sw / 2, s.y + sh / 2];
+}
+function descBox(d) {
+  const ds = d.desc; let w = 0;
+  descRows(d).forEach(([lab, val]) => {
+    ctx.font = `400 ${ds.fs}px ${FONT}`; let lw = ctx.measureText(lab).width;
+    if (val) { ctx.font = `700 ${ds.fs}px ${FONT}`; lw += ds.value_gap + ctx.measureText(val).width; }
+    w = Math.max(w, lw);
+  });
+  return [ds.x - 2, ds.y0 - ds.fs, ds.x + w + 2, ds.y0 + (ds.rows.length - 1) * ds.dy + ds.fs * 0.3];
+}
+const boxOf = (kind, o) => kind === "room" ? roomBox(o) : kind === "sign" ? signBox(o) : descBox(F);
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = main.clientWidth, H = main.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px"; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#8a8a8a"; ctx.fillRect(0, 0, W, H);
+  if (!F) return;
+  ctx.save(); ctx.translate(panX, panY);
+  renderFloor(ctx, F, z);
+  // guides
+  ctx.setLineDash([6, 4]); ctx.strokeStyle = "#e0218a"; ctx.lineWidth = 1;
+  if (guides.x !== null) { ctx.beginPath(); ctx.moveTo(guides.x * z, 0); ctx.lineTo(guides.x * z, F.H * z); ctx.stroke(); }
+  if (guides.y !== null) { ctx.beginPath(); ctx.moveTo(0, guides.y * z); ctx.lineTo(F.W * z, guides.y * z); ctx.stroke(); }
+  // selection
+  if (sel) {
+    const b = boxOf(selKind, sel);
+    ctx.strokeStyle = "#1a73e8"; ctx.lineWidth = 2; ctx.setLineDash([4, 2]);
+    ctx.strokeRect(b[0] * z - 3, b[1] * z - 3, (b[2] - b[0]) * z + 6, (b[3] - b[1]) * z + 6);
+  }
+  ctx.restore(); ctx.setLineDash([]);
+  status(); bars();
+}
+function status() {
+  const gas = F.signs.filter(s => s.icon === "gas").length;
+  $("st").textContent = `${F.name}  |  Suma osób: ${peopleSum(F)}  |  Gaśnice: ${gas}  |  Pomieszczenia: ${F.rooms.length}`
+    + `  |  Powiększenie: ${Math.round(z * 100)}%` + (mode ? `  |  WSTAWIANIE: ${modeLabel} (Esc kończy)` : "")
+    + `  |  ${VERSION}`;
+}
+function bars() {
+  const a = $("act");
+  a.style.display = sel && !mode && !(drag && drag.moved) ? "flex" : "none";
+  if (sel) {
+    const sign = selKind === "sign";
+    $("aRotL").style.display = $("aRotR").style.display = $("aChg").style.display = sign ? "" : "none";
+    $("aEdit").style.display = sign ? "none" : "";
+    $("aDup").style.display = $("aDel").style.display = selKind === "desc" ? "none" : "";
+  }
+  $("insbar").style.display = mode ? "block" : "none";
+  $("insTxt").textContent = "Wstawianie: " + modeLabel;
+}
+let raf = 0;
+const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+
+// ------------------------------------------------------------------ view
+function fit() {
+  const W = main.clientWidth, H = main.clientHeight;
+  z = Math.max(0.2, Math.min((W - 30) / F.W, (H - 30) / F.H));
+  panX = (W - F.W * z) / 2; panY = (H - F.H * z) / 2; redraw();
+}
+function zoomAt(k, sx, sy) {
+  const nz = Math.max(0.2, Math.min(6, z * k)); if (nz === z) return;
+  if (sx === undefined) { sx = main.clientWidth / 2; sy = main.clientHeight / 2; }
+  const px = (sx - panX) / z, py = (sy - panY) / z;
+  z = nz; panX = sx - px * z; panY = sy - py * z; redraw();
+}
+function toPlan(e) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left - panX) / z, (e.clientY - r.top - panY) / z, e.clientX - r.left, e.clientY - r.top];
+}
+
+// ------------------------------------------------------------------ undo
+function pushUndo() { undo.push(snapshot()); if (undo.length > 200) undo.shift(); redo = []; }
+function changed() { persist(); redraw(); }
+function doUndo() { if (!undo.length) return; redo.push(snapshot()); restore(undo.pop()); sel = null; changed(); }
+function doRedo() { if (!redo.length) return; undo.push(snapshot()); restore(redo.pop()); sel = null; changed(); }
+
+// ------------------------------------------------------------------ hit test
+function hit(x, y) {
+  const t = (2 + touchTol) / z;
+  const inB = b => x >= b[0] - t && x <= b[2] + t && y >= b[1] - t && y <= b[3] + t;
+  for (let i = F.rooms.length - 1; i >= 0; i--) if (inB(roomBox(F.rooms[i]))) return ["room", F.rooms[i]];
+  for (let i = F.signs.length - 1; i >= 0; i--) if (inB(signBox(F.signs[i]))) return ["sign", F.signs[i]];
+  if (inB(descBox(F))) return ["desc", F.desc];
+  return null;
+}
+const yKey = () => selKind === "desc" ? "y0" : "y";
+function snapVal(v, key) {
+  if (selKind === "desc") return [v, null];
+  const pool = selKind === "room" ? F.rooms : F.signs, thr = 6 / z;
+  let best = null;
+  for (const o of pool) { if (o === sel) continue; const d = Math.abs(o[key] - v); if (d <= thr && (!best || d < best[0])) best = [d, o[key]]; }
+  return best ? [best[1], best[1]] : [v, null];
+}
+
+// ------------------------------------------------------------------ pointer
+let lastTap = 0, touchTol = 0;
+const pts = new Map();             // active touch pointers (for pinch)
+let pinch = null;
+function pinchState() {
+  const [a, b] = [...pts.values()], r = cv.getBoundingClientRect();
+  return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top };
+}
+cv.addEventListener("pointerdown", e => {
+  hideMenu();
+  touchTol = e.pointerType === "mouse" ? 0 : 10;
+  if (e.pointerType !== "mouse") {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {                       // second finger: cancel element drag, start pinch
+      if (drag && !drag.pan && drag.moved) restore(drag.snap);
+      drag = null; guides = { x: null, y: null };
+      pinch = Object.assign(pinchState(), { z, panX, panY }); redraw(); return;
+    }
+    if (pts.size > 2) return;
+  }
+  if (e.button === 1) { drag = { pan: true, sx: e.clientX, sy: e.clientY, px: panX, py: panY }; cv.setPointerCapture(e.pointerId); return; }
+  if (e.button === 2) return;
+  const [x, y] = toPlan(e);
+  if (mode) {
+    const [kind, dflt] = mode;
+    const o = Object.assign(clone(dflt), { x: +x.toFixed(2), y: +y.toFixed(2) });
+    if (kind === "room") { roomDialog(o, true); return; }
+    pushUndo(); F.signs.push(o); sel = o; selKind = "sign"; changed(); return;
+  }
+  const h = hit(x, y);
+  if (!h) { sel = null; drag = { pan: true, sx: e.clientX, sy: e.clientY, px: panX, py: panY }; cv.setPointerCapture(e.pointerId); redraw(); return; }
+  [selKind, sel] = h;
+  drag = { x, y, ox: sel.x, oy: sel[yKey()], snap: snapshot(), moved: false };
+  cv.setPointerCapture(e.pointerId); redraw();
+  // double tap / double click
+  const now = Date.now();
+  if (now - lastTap < 350 && e.pointerType !== "mouse") { if (selKind === "room") roomDialog(sel, false); else if (selKind === "desc") descDialog(); drag = null; }
+  lastTap = now;
+});
+cv.addEventListener("pointermove", e => {
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pts.size === 2) {
+    const p = pinchState(), nz = Math.max(0.2, Math.min(6, pinch.z * p.d / pinch.d));
+    const px = (pinch.cx - pinch.panX) / pinch.z, py = (pinch.cy - pinch.panY) / pinch.z;
+    z = nz; panX = p.cx - px * z; panY = p.cy - py * z; redraw(); return;
+  }
+  if (!drag) return;
+  if (drag.pan) { panX = drag.px + e.clientX - drag.sx; panY = drag.py + e.clientY - drag.sy; redraw(); return; }
+  const [x, y] = toPlan(e);
+  const mdx = x - drag.x, mdy = y - drag.y;
+  if (!drag.moved && Math.abs(mdx) * z < 2 && Math.abs(mdy) * z < 2) return;
+  drag.moved = true;
+  let nx = drag.ox + mdx, ny = drag.oy + mdy, gx = null, gy = null;
+  if ($("snap").checked && !e.altKey) { [nx, gx] = snapVal(nx, "x"); [ny, gy] = snapVal(ny, yKey()); }
+  sel.x = +nx.toFixed(2); sel[yKey()] = +ny.toFixed(2);
+  guides = { x: gx, y: gy === null ? null : (selKind === "room" ? gy - sel.fs * 0.35 : gy) };
+  redraw();
+});
+function endDrag(e) {
+  if (e && pts.has(e.pointerId)) { pts.delete(e.pointerId); if (pinch) { if (pts.size < 2) pinch = null; return; } }
+  if (drag && !drag.pan && drag.moved) { undo.push(drag.snap); redo = []; persist(); }
+  drag = null; guides = { x: null, y: null }; redraw();
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("dblclick", e => {
+  if (mode) return;
+  const [x, y] = toPlan(e), h = hit(x, y);
+  if (h && h[0] === "room") roomDialog(h[1], false); else if (h && h[0] === "desc") descDialog();
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey) { const r = cv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }
+  else if (e.shiftKey) { panX -= e.deltaY; redraw(); }
+  else { panX -= e.deltaX; panY -= e.deltaY; redraw(); }
+}, { passive: false });
+
+// ------------------------------------------------------------------ context menu
+const menu = $("menu");
+function hideMenu() { menu.style.display = "none"; }
+document.addEventListener("click", e => { if (!menu.contains(e.target)) hideMenu(); });
+cv.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  if (mode) { setMode(null); return; }
+  const [x, y] = toPlan(e), h = hit(x, y), items = [];
+  if (h) {
+    [selKind, sel] = h; redraw();
+    if (selKind === "desc") items.push(["Edytuj opis…", descDialog]);
+    else {
+      if (selKind === "room") items.push(["Edytuj numer / liczbę osób…", () => roomDialog(sel, false)]);
+      else {
+        items.push(["Obróć w prawo (R)", () => rotate(90)], ["Obróć w lewo (Shift+R)", () => rotate(-90)], ["-"]);
+        for (const [ic, nm] of Object.entries(ICON_NAMES)) items.push(["Zmień na: " + nm, () => changeIcon(ic)]);
+        items.push(["-"]);
+      }
+      items.push(["Duplikuj (Ctrl+D)", duplicate], ["-"], ["Usuń (Delete)", del]);
+    }
+  } else items.push(["Opis pod planem…", descDialog]);
+  menu.innerHTML = "";
+  for (const [t, fn] of items) {
+    const el = document.createElement(t === "-" ? "hr" : "div");
+    if (t !== "-") { el.textContent = t; el.onclick = () => { hideMenu(); fn(); }; }
+    menu.appendChild(el);
+  }
+  menu.style.display = "block";
+  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px";
+});
+
+// ------------------------------------------------------------------ actions
+function del() {
+  if (!sel || selKind === "desc") return;
+  pushUndo(); const L = selKind === "room" ? F.rooms : F.signs; L.splice(L.indexOf(sel), 1); sel = null; changed();
+}
+function rotate(d) {
+  if (!sel || selKind !== "sign") return;
+  pushUndo(); let r = ((sel.rot || 0) + d) % 360; if (r > 180) r -= 360; if (r <= -180) r += 360; sel.rot = r; changed();
+}
+function changeIcon(ic) { if (!sel || selKind !== "sign") return; pushUndo(); sel.icon = ic; [sel.w, sel.h] = ICON_SIZES[ic]; changed(); }
+function duplicate() {
+  if (!sel || selKind === "desc") return;
+  pushUndo(); const o = clone(sel); o.x += 15; o.y += 15;
+  (selKind === "room" ? F.rooms : F.signs).push(o); sel = o; changed();
+}
+function nudge(dx, dy) { if (!sel) return; pushUndo(); sel.x = +(sel.x + dx).toFixed(2); sel[yKey()] = +(sel[yKey()] + dy).toFixed(2); changed(); }
+
+document.addEventListener("keydown", e => {
+  if (document.querySelector("dialog[open]") || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  const k = e.key;
+  if (k === "Escape") { setMode(null); sel = null; redraw(); }
+  else if (k === "Delete" || k === "Backspace") { e.preventDefault(); del(); }
+  else if (k === "r") rotate(90);
+  else if (k === "R") rotate(-90);
+  else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "d") { e.preventDefault(); duplicate(); }
+  else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+  else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+  else if (k.startsWith("Arrow") && sel) {
+    e.preventDefault(); const s = e.shiftKey ? 5 : 1;
+    nudge(k === "ArrowLeft" ? -s : k === "ArrowRight" ? s : 0, k === "ArrowUp" ? -s : k === "ArrowDown" ? s : 0);
+  }
+});
+
+// ------------------------------------------------------------------ palette
+function setMode(kind, dflt, label) {
+  mode = kind ? [kind, dflt] : null; modeLabel = label || "";
+  document.querySelectorAll("#palList button").forEach(b => b.classList.toggle("on", !!mode && b.dataset.label === label));
+  cv.style.cursor = mode ? "crosshair" : "default"; redraw();
+}
+function buildPalette() {
+  const L = $("palList");
+  for (const [label, kind, dflt] of PALETTE) {
+    const b = document.createElement("button"); b.dataset.label = label;
+    if (kind === "sign") {
+      const c = document.createElement("canvas"), w = 50, h = dflt.rot % 180 ? 40 : 30; c.width = w * 2; c.height = h * 2;
+      const g = c.getContext("2d"); g.scale(2, 2);
+      const k = Math.min((w - 2) / (dflt.rot % 180 ? dflt.h : dflt.w), (h - 2) / (dflt.rot % 180 ? dflt.w : dflt.h));
+      g.translate(w / 2, h / 2); g.scale(k, k); drawSign(g, Object.assign({}, dflt, { x: 0, y: 0 }), 1);
+      const im = document.createElement("img"); im.src = c.toDataURL(); b.appendChild(im);
+    }
+    b.appendChild(document.createTextNode(label));
+    b.onclick = () => (mode && modeLabel === label) ? setMode(null) : setMode(kind, dflt, label);
+    L.appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------------ dialogs
+function roomDialog(o, isNew) {
+  const d = $("dRoom");
+  $("dRoomT").textContent = isNew ? "Nowy numer pomieszczenia" : "Numer pomieszczenia";
+  $("rNum").value = o.num || ""; $("rPpl").value = o.ppl ?? ""; $("rFs").value = o.fs;
+  d.onclose = () => {
+    if (d.returnValue !== "ok") return;
+    const num = $("rNum").value.trim(), ppl = $("rPpl").value.trim(), fs = parseFloat(String($("rFs").value).replace(",", "."));
+    if (!num || (ppl && !/^\d+$/.test(ppl)) || !(fs > 0)) { alert("Sprawdź numer, liczbę osób i wielkość czcionki."); return; }
+    pushUndo();
+    if (fs !== o.fs) o.gap = +(fs * 1.1).toFixed(2);
+    Object.assign(o, { num, ppl: ppl ? +ppl : null, fs });
+    if (isNew) { F.rooms.push(o); sel = o; selKind = "room"; }
+    changed();
+  };
+  d.returnValue = ""; d.showModal(); $("rNum").focus();
+}
+function descDialog() {
+  const d = $("dDesc"), T = $("dDescT");
+  $("dDescSum").textContent = `Suma osób z pomieszczeń: ${peopleSum(F)} – pole „liczba osób na kondygnacji” liczy się samo ({suma}).`;
+  T.innerHTML = "";
+  F.desc.rows.forEach(([lab, val]) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input size="42"></td><td><input size="30"></td><td class="auto"></td>`;
+    tr.children[0].firstChild.value = lab; tr.children[1].firstChild.value = val;
+    if (isSumRow(lab)) tr.children[2].textContent = `= ${peopleSum(F)} (automatycznie)`;
+    T.appendChild(tr);
+  });
+  d.onclose = () => {
+    if (d.returnValue !== "ok") return;
+    pushUndo();
+    F.desc.rows = [...T.rows].map(tr => {
+      const lab = tr.cells[0].firstChild.value; let val = tr.cells[1].firstChild.value;
+      if (isSumRow(lab) && !val.includes("{suma}")) val = /\d/.test(val) ? val.replace(/\d+/, "{suma}") : "{suma}";
+      return [lab, val];
+    });
+    changed();
+  };
+  d.returnValue = ""; d.showModal();
+}
+
+// ------------------------------------------------------------------ export
+function fullCanvas(d) {
+  const c = document.createElement("canvas"); c.width = Math.round(d.W * BG_SCALE); c.height = Math.round(d.H * BG_SCALE);
+  renderFloor(c.getContext("2d"), d, BG_SCALE); return c;
+}
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function busy(on) { $("busy").style.display = on ? "flex" : "none"; }
+function exportPng() {
+  busy(true);
+  setTimeout(() => fullCanvas(F).toBlob(b => { busy(false); download(b, EXPORT_NAMES[F.id] + ".png"); }, "image/png"), 30);
+}
+// Minimal PDF writer: one A3 landscape page with an embedded JPEG (no external libraries)
+function exportPdf() {
+  busy(true);
+  setTimeout(() => {
+    const c = fullCanvas(F);
+    c.toBlob(async b => {
+      const jpg = new Uint8Array(await b.arrayBuffer());
+      const pw = 1190.55, ph = 841.89, k = Math.min(pw / c.width, ph / c.height);
+      const iw = c.width * k, ih = c.height * k, ox = (pw - iw) / 2, oy = (ph - ih) / 2;
+      const enc = new TextEncoder(), parts = [], offs = [];
+      let len = 0;
+      const add = x => { const u = typeof x === "string" ? enc.encode(x) : x; parts.push(u); len += u.length; };
+      const obj = (n, body) => { offs[n] = len; add(`${n} 0 obj\n`); body(); add("\nendobj\n"); };
+      add("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+      const content = `q ${iw.toFixed(2)} 0 0 ${ih.toFixed(2)} ${ox.toFixed(2)} ${oy.toFixed(2)} cm /Im0 Do Q`;
+      obj(1, () => add("<< /Type /Catalog /Pages 2 0 R >>"));
+      obj(2, () => add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
+      obj(3, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
+      obj(4, () => { add(`<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); add(jpg); add("\nendstream"); });
+      obj(5, () => add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+      const xref = len;
+      add(`xref\n0 6\n0000000000 65535 f \n`);
+      for (let i = 1; i <= 5; i++) add(String(offs[i]).padStart(10, "0") + " 00000 n \n");
+      add(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+      busy(false); download(new Blob(parts, { type: "application/pdf" }), EXPORT_NAMES[F.id] + ".pdf");
+    }, "image/jpeg", 0.95);
+  }, 30);
+}
+
+// ------------------------------------------------------------------ file save / load / reset
+function saveFile() {
+  const all = { app: "plany-ewakuacyjne", version: VERSION, saved: new Date().toISOString(), floors: {} };
+  for (const id of FLOORS) { const d = floors[id]; all.floors[id] = { signs: d.signs, rooms: d.rooms, desc: d.desc }; }
+  const dt = new Date().toISOString().slice(0, 10);
+  download(new Blob([JSON.stringify(all, null, 1)], { type: "application/json" }), `plany_ewakuacyjne_${dt}.json`);
+}
+$("file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const all = JSON.parse(await f.text());
+    if (!all.floors) throw new Error("brak danych planów");
+    if (!confirm("Wczytać plany z pliku? Bieżące zmiany we wszystkich planach zostaną zastąpione.")) return;
+    for (const [id, v] of Object.entries(all.floors)) if (floors[id]) {
+      Object.assign(floors[id], v); localStorage.setItem(STORE + id, JSON.stringify(v));
+    }
+    undo = []; redo = []; sel = null; redraw();
+  } catch (err) { alert("Nie udało się wczytać pliku: " + err.message); }
+};
+function resetFloor() {
+  if (!confirm(`Przywrócić oryginalny plan: ${F.name}? Twoje zmiany na tym piętrze zostaną usunięte (można je cofnąć Ctrl+Z).`)) return;
+  pushUndo(); const o = originals[F.id]; F.signs = clone(o.signs); F.rooms = clone(o.rooms); F.desc = clone(o.desc); sel = null; changed();
+}
+
+// ------------------------------------------------------------------ floors
+async function setFloor(id) {
+  F = floors[id]; $("floor").value = id; sel = null; undo = []; redo = []; setMode(null);
+  if (!bgs[id]) { $("st").textContent = "Wczytuję plan…"; bgs[id] = await decImage(F.background); }
+  fit();
+}
+
+// ------------------------------------------------------------------ init
+async function init() {
+  await unlock();
+  await Promise.all([document.fonts.load(`400 12px Carlito`), document.fonts.load(`700 12px Carlito`)]).catch(() => {});
+  await Promise.all(Object.keys(ICON_SIZES).map(async n => { icons[n] = await loadImage(`icons/${n}.png`); }));
+  const sel_ = $("floor");
+  for (const id of FLOORS) {
+    const d = JSON.parse(new TextDecoder().decode(await fetchDec(`${id}.json`)));
+    originals[id] = clone(d);
+    try { const s = localStorage.getItem(STORE + id); if (s) Object.assign(d, JSON.parse(s)); } catch (e) {}
+    floors[id] = d;
+    const o = document.createElement("option"); o.value = id; o.textContent = d.name; sel_.appendChild(o);
+  }
+  sel_.onchange = () => setFloor(sel_.value);
+  buildPalette();
+  $("aRotL").onclick = () => rotate(-90); $("aRotR").onclick = () => rotate(90);
+  $("aEdit").onclick = () => selKind === "room" ? roomDialog(sel, false) : descDialog();
+  $("aDup").onclick = duplicate; $("aDel").onclick = del; $("aX").onclick = () => { sel = null; redraw(); };
+  $("aChg").onclick = e => {
+    const r = e.target.getBoundingClientRect(); menu.innerHTML = "";
+    for (const [ic, nm] of Object.entries(ICON_NAMES)) {
+      const el = document.createElement("div"); el.textContent = nm; el.onclick = () => { hideMenu(); changeIcon(ic); }; menu.appendChild(el);
+    }
+    menu.style.display = "block"; menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 4) + "px"; menu.style.top = (r.bottom + 4) + "px";
+    e.stopPropagation();
+  };
+  $("insEnd").onclick = () => setMode(null);
+  $("bOutL").onclick = logout;
+  $("bUndo").onclick = doUndo; $("bRedo").onclick = doRedo; $("bDesc").onclick = descDialog;
+  $("bPng").onclick = exportPng; $("bPdf").onclick = exportPdf;
+  $("bSave").onclick = saveFile; $("bLoad").onclick = () => $("file").click(); $("bReset").onclick = resetFloor;
+  $("bIn").onclick = () => zoomAt(1.25); $("bOut").onclick = () => zoomAt(1 / 1.25); $("bFit").onclick = fit;
+  $("bHelp").onclick = () => alert(
+    `Plany ewakuacyjne ${VERSION}\nAutor: ${AUTHOR}\n\n` +
+    "Wstawianie: kliknij znak w lewym panelu, potem miejsca na planie. Esc lub prawy przycisk kończy wstawianie.\n\n" +
+    "Przeciągnij element, aby go przesunąć – przyciąga się do osi innych numerów / znaków (różowa linia). Alt – bez przyciągania.\n" +
+    "Strzałki: przesuń o 1 (Shift: o 5). R / Shift+R: obrót. Delete: usuń. Ctrl+D: duplikuj. Ctrl+Z / Ctrl+Y: cofnij / ponów.\n" +
+    "Prawy przycisk na elemencie: menu. Dwuklik numeru / opisu: edycja.\n" +
+    "Liczba osób na kondygnacji liczy się sama z liczb w pomieszczeniach.\n\n" +
+    "Zmiany zapisują się automatycznie w tej przeglądarce. 'Zapisz plik' tworzy kopię wszystkich planów (.json), " +
+    "którą można wczytać na innym komputerze przyciskiem 'Wczytaj plik'.");
+  addEventListener("resize", redraw);
+  await setFloor("parter");
+}
+init();
+</script>
+</body>
+</html>
