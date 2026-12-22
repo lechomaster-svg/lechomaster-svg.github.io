@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.8 (2026-12-22)
+  v2.9 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.8 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.9 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -961,7 +961,20 @@ async function setFloor(id) {
 }
 
 // ------------------------------------------------------------------ init
+// Safari may keep an old copy of this page for ~10 min: check the server copy and reload if newer
+async function checkUpdate() {
+  try {
+    const t = await (await fetch(location.pathname + "?t=" + Date.now(), { cache: "no-store" })).text();
+    const m = t.match(/const VERSION = "([^"]+)"/);
+    if (m && m[1] !== VERSION) {
+      const tag = m[1].split(" ")[0];
+      if (new URLSearchParams(location.search).get("v") !== tag) { location.replace(location.pathname + "?v=" + tag); return true; }
+    }
+  } catch (e) {}
+  return false;
+}
 async function init() {
+  if (await checkUpdate()) return;
   await unlock();
   await Promise.all([document.fonts.load(`400 12px Carlito`), document.fonts.load(`700 12px Carlito`)]).catch(() => {});
   await Promise.all(Object.keys(ICON_SIZES).map(async n => { icons[n] = await loadImage(`icons/${n}.png`); }));
