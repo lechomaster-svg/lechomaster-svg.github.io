@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.14 (2026-12-22)
+  v2.15 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.14 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.15 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -377,6 +377,14 @@ function draw() {
   ctx.setLineDash([6, 4]); ctx.strokeStyle = "#e0218a"; ctx.lineWidth = 1;
   if (guides.x !== null) { ctx.beginPath(); ctx.moveTo(guides.x * z, 0); ctx.lineTo(guides.x * z, F.H * z); ctx.stroke(); }
   if (guides.y !== null) { ctx.beginPath(); ctx.moveTo(0, guides.y * z); ctx.lineTo(F.W * z, guides.y * z); ctx.stroke(); }
+  // duplicate room numbers
+  const dups = new Set(dupRooms());
+  if (dups.size) {
+    ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 2; ctx.setLineDash([]);
+    for (const r of F.rooms) if (dups.has(normNum(r.num))) {
+      const b = roomBox(r); ctx.strokeRect(b[0] * z - 4, b[1] * z - 4, (b[2] - b[0]) * z + 8, (b[3] - b[1]) * z + 8);
+    }
+  }
   // selection
   if (sel) {
     const b = boxOf(selKind, sel);
@@ -392,6 +400,19 @@ function status() {
     + `  |  Powiększenie: ${Math.round(z * 100)}%` + selInfo() + (mode ? `  |  WSTAWIANIE: ${modeLabel} (Esc kończy)` : "")
     + (unsavedFloors().length ? `  |  ⚠ Niezapisane na stałe: ${unsavedFloors().map(id => floors[id].name).join(", ")}` : "  |  ✓ Zapisane na stałe")
     + `  |  ${VERSION}`;
+  const d = dupRooms();
+  if (d.length) {
+    const w = document.createElement("span");
+    w.style.cssText = "color:#fff;background:#dc2626;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:6px";
+    w.textContent = `⚠ Powtórzone numery: ${d.join(", ")}`;
+    $("st").prepend(w);
+  }
+}
+// room numbers used more than once on the current floor (case/space-insensitive)
+const normNum = n => String(n).trim().toUpperCase();
+function dupRooms() {
+  const c = {}; for (const r of F.rooms) { const k = normNum(r.num); c[k] = (c[k] || 0) + 1; }
+  return Object.keys(c).filter(k => c[k] > 1).sort();
 }
 function sizeOf(kind, o) { return kind === "room" ? o.fs : o.h; }
 const fmtN = v => String(Math.round(v * 10) / 10).replace(".", ",");
