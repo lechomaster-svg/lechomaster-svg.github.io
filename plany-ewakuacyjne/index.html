@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.3 (2026-12-22)
+  v2.4 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
   Plan data is AES-256-GCM encrypted (PBKDF2-SHA256 key from password), decrypted in the browser.
   "Zapisz na stałe" encrypts the plans and commits them to the GitHub repo (GitHub API, fine-grained token).
+  Every permanent save is archived as a new version (data/versions/, encrypted index versions.json.enc).
   Edits are kept in this browser (localStorage) and can be saved / loaded as a .json file.
 -->
 <title>Plany ewakuacyjne</title>
@@ -91,6 +92,7 @@
 <div id="bar">
   <a class="home" href="/">⌂</a>
   <label>Plan: <select id="floor"></select></label>
+  <label>Wersja: <select id="ver" style="max-width:260px"></select></label>
   <span class="sep"></span>
   <button id="bUndo" title="Ctrl+Z">Cofnij</button>
   <button id="bRedo" title="Ctrl+Y">Ponów</button>
@@ -173,7 +175,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.3 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.4 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -703,6 +705,42 @@ function resetFloor() {
   pushUndo(); const o = originals[F.id]; F.signs = clone(o.signs); F.rooms = clone(o.rooms); F.desc = clone(o.desc); sel = null; changed();
 }
 
+// ------------------------------------------------------------------ versions
+let VIDX = { floors: {} };
+const fmtStamp = t => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
+async function loadVersions() {
+  try { VIDX = JSON.parse(new TextDecoder().decode(await fetchDec("versions.json"))); } catch (e) { VIDX = { floors: {} }; }
+}
+function buildVersionList() {
+  const sel_ = $("ver"), L = (VIDX.floors[F.id] || []).slice().reverse();
+  sel_.innerHTML = "";
+  L.forEach((v, i) => {
+    const o = document.createElement("option"); o.value = v.file;
+    o.textContent = `v${v.n} – ${fmtStamp(v.stamp)}` + (v.note ? ` – ${v.note}` : "") + (i === 0 ? " (aktualna)" : "");
+    sel_.appendChild(o);
+  });
+  if (!L.length) { const o = document.createElement("option"); o.textContent = "brak zapisanych wersji"; sel_.appendChild(o); }
+  sel_.dataset.prev = sel_.value;
+}
+async function pickVersion() {
+  const sel_ = $("ver"), file = sel_.value, L = VIDX.floors[F.id] || [], v = L.find(x => x.file === file);
+  if (!v) return;
+  if (unsavedFloors().includes(F.id) && !confirm(`Na tym piętrze masz zmiany niezapisane na stałe. Wczytać wersję v${v.n}? (Można cofnąć Ctrl+Z / Cofnij.)`)) {
+    sel_.value = sel_.dataset.prev; return;
+  }
+  try {
+    busy(true); $("busy").textContent = "Wczytuję wersję…";
+    const d = v === L[L.length - 1] ? originals[F.id] : JSON.parse(new TextDecoder().decode(await fetchDec(`versions/${file.replace(/\.enc$/, "")}`)));
+    pushUndo(); F.signs = clone(d.signs); F.rooms = clone(d.rooms); F.desc = clone(d.desc); sel = null; changed();
+    sel_.dataset.prev = file;
+  } catch (e) {
+    busy(false); $("busy").textContent = "Przygotowuję plik…";
+    alert("Nie udało się wczytać wersji: " + e.message); sel_.value = sel_.dataset.prev; return;
+  }
+  busy(false); $("busy").textContent = "Przygotowuję plik…"; draw();
+  if (v !== L[L.length - 1]) $("st").textContent = `Wczytano wersję v${v.n}. Kliknij „Zapisz na stałe”, aby przywrócić ją jako nową wersję. ` + $("st").textContent;
+}
+
 // ------------------------------------------------------------------ permanent save (GitHub API)
 const GH = { owner: "lechomaster-svg", repo: "lechomaster-svg.github.io", branch: "main", dir: "plany-ewakuacyjne/data" };
 const TOK_STORE = "plany_ewak_tok";
@@ -739,7 +777,8 @@ async function gh(tok, method, path, body) {
 async function commitPlans() {
   const ids = unsavedFloors();
   if (!ids.length) { alert("Brak zmian do zapisania – wszystko jest już zapisane na stałe."); return; }
-  if (!confirm(`Zapisać na stałe na stronie: ${ids.map(id => floors[id].name).join(", ")}?\nZmiany będą widoczne na każdym urządzeniu (po ok. 1–2 minutach).`)) return;
+  const note = prompt(`Zapisać na stałe jako nową wersję: ${ids.map(id => floors[id].name).join(", ")}?\n\nOpis zmiany (opcjonalnie, np. „nowa gaśnica przy 021”):`, "");
+  if (note === null) return;
   let tok = await getToken(false);
   for (let attempt = 0; attempt < 2 && tok; attempt++) {
     busy(true); $("busy").textContent = "Zapisuję na stałe…";
@@ -748,20 +787,36 @@ async function commitPlans() {
       const ref = await gh(tok, "GET", `git/ref/heads/${GH.branch}`);
       const head = await gh(tok, "GET", `git/commits/${ref.object.sha}`);
       const tree = [];
+      // freshest version index straight from the repo (Pages may still serve an older copy)
+      let idx = clone(VIDX);
+      try {
+        const f = await gh(tok, "GET", `contents/${GH.dir}/versions.json.enc?ref=${GH.branch}`);
+        const raw = unb64(f.content.replace(/\s/g, ""));
+        idx = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, KEY, raw.slice(12))));
+      } catch (e) { if (e.status && e.status !== 404) throw e; }
+      const putFile = async (path, u8) => {
+        const blob = await gh(tok, "POST", "git/blobs", { content: b64(u8), encoding: "base64" });
+        tree.push({ path: `${GH.dir}/${path}`, mode: "100644", type: "blob", sha: blob.sha });
+      };
       for (const id of ids) {
         const full = Object.assign(clone(originals[id]), JSON.parse(floorState(floors[id])), { savedAt: stamp });
+        const L = idx.floors[id] = idx.floors[id] || [];
+        const n = (L.length ? L[L.length - 1].n : 0) + 1, file = `${id}_v${n}.json.enc`;
         const enc = await encBytes(new TextEncoder().encode(JSON.stringify(full)));
-        const blob = await gh(tok, "POST", "git/blobs", { content: b64(enc), encoding: "base64" });
-        tree.push({ path: `${GH.dir}/${id}.json.enc`, mode: "100644", type: "blob", sha: blob.sha });
-        full._new = true; originals[id + "_pending"] = full;
+        await putFile(`${id}.json.enc`, enc);
+        await putFile(`versions/${file}`, enc);
+        L.push({ n, stamp, file, note: note.trim() });
+        originals[id + "_pending"] = full;
       }
+      await putFile("versions.json.enc", await encBytes(new TextEncoder().encode(JSON.stringify(idx))));
       const t = await gh(tok, "POST", "git/trees", { base_tree: head.tree.sha, tree });
       const c = await gh(tok, "POST", "git/commits", { message: `Plany ewakuacyjne: zapis ${ids.map(id => floors[id].name).join(", ")}`, tree: t.sha, parents: [ref.object.sha] });
       await gh(tok, "PATCH", `git/refs/heads/${GH.branch}`, { sha: c.sha });
       for (const id of ids) {
-        const p = originals[id + "_pending"]; delete originals[id + "_pending"]; delete p._new;
+        const p = originals[id + "_pending"]; delete originals[id + "_pending"];
         originals[id] = p; const keep = F; F = floors[id]; persist(); F = keep;
       }
+      VIDX = idx; buildVersionList();
       busy(false); $("busy").textContent = "Przygotowuję plik…"; redraw();
       alert("Zapisane na stałe ✓\nNa innych urządzeniach nowa wersja pojawi się po ok. 1–2 minutach (odśwież stronę).");
       return;
@@ -778,6 +833,7 @@ async function commitPlans() {
 // ------------------------------------------------------------------ floors
 async function setFloor(id) {
   F = floors[id]; $("floor").value = id; sel = null; undo = []; redo = []; setMode(null);
+  buildVersionList();
   if (!bgs[id]) { $("st").textContent = "Wczytuję plan…"; bgs[id] = await decImage(F.background); }
   fit();
 }
@@ -806,6 +862,7 @@ async function init() {
     const o = document.createElement("option"); o.value = id; o.textContent = d.name; sel_.appendChild(o);
   }
   sel_.onchange = () => setFloor(sel_.value);
+  await loadVersions(); $("ver").onchange = pickVersion;
   buildPalette();
   $("aRotL").onclick = () => rotate(-90); $("aRotR").onclick = () => rotate(90);
   $("aEdit").onclick = () => selKind === "room" ? roomDialog(sel, false) : descDialog();
