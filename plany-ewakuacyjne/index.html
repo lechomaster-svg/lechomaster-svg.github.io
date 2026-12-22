@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.9 (2026-12-22)
+  v2.10 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -79,7 +79,7 @@
     #pal button { flex-direction: column; gap: 2px; width: 74px; min-width: 74px; height: 66px; margin: 0; padding: 3px; font-size: 10.5px;
       line-height: 1.1; text-align: center; justify-content: center; }
     #pal img { width: 42px; max-height: 30px; }
-    #st { font-size: 11px; padding: 2px 8px; }
+    #st { font-size: 11px; padding: 3px 8px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
     dialog input { font-size: 16px; }          /* no iOS auto-zoom */
     dialog { max-width: 96vw; padding: 12px; }
     dialog table, dialog tbody, dialog tr, dialog td { display: block; }
@@ -191,7 +191,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.9 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.10 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
