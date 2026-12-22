@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.5 (2026-12-22)
+  v2.6 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -176,7 +176,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.5 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.6 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -770,7 +770,7 @@ async function getToken(forceAsk) {
 }
 async function gh(tok, method, path, body) {
   const r = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/${path}`, {
-    method, headers: { Authorization: `Bearer ${tok}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    method, cache: "no-store", headers: { Authorization: `Bearer ${tok}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
     body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) { const e = new Error(`GitHub ${r.status}: ${(await r.text()).slice(0, 200)}`); e.status = r.status; throw e; }
   return r.json();
@@ -785,34 +785,20 @@ async function commitPlans() {
     busy(true); $("busy").textContent = "Zapisuję na stałe…";
     try {
       const stamp = new Date().toISOString();
-      const ref = await gh(tok, "GET", `git/ref/heads/${GH.branch}`);
-      const head = await gh(tok, "GET", `git/commits/${ref.object.sha}`);
-      const tree = [];
-      // freshest version index straight from the repo (Pages may still serve an older copy)
-      let idx = clone(VIDX);
-      try {
-        const f = await gh(tok, "GET", `contents/${GH.dir}/versions.json.enc?ref=${GH.branch}`);
-        const raw = unb64(f.content.replace(/\s/g, ""));
-        idx = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, KEY, raw.slice(12))));
-      } catch (e) { if (e.status && e.status !== 404) throw e; }
-      const putFile = async (path, u8) => {
-        const blob = await gh(tok, "POST", "git/blobs", { content: b64(u8), encoding: "base64" });
-        tree.push({ path: `${GH.dir}/${path}`, mode: "100644", type: "blob", sha: blob.sha });
-      };
-      for (const id of ids) {
-        const full = Object.assign(clone(originals[id]), JSON.parse(floorState(floors[id])), { savedAt: stamp });
-        const L = idx.floors[id] = idx.floors[id] || [];
-        const n = (L.length ? L[L.length - 1].n : 0) + 1, file = `${id}_v${n}.json.enc`;
-        const enc = await encBytes(new TextEncoder().encode(JSON.stringify(full)));
-        await putFile(`${id}.json.enc`, enc);
-        await putFile(`versions/${file}`, enc);
-        L.push({ n, stamp, file, note: note.trim() });
-        originals[id + "_pending"] = full;
-      }
-      await putFile("versions.json.enc", await encBytes(new TextEncoder().encode(JSON.stringify(idx))));
-      const t = await gh(tok, "POST", "git/trees", { base_tree: head.tree.sha, tree });
-      const c = await gh(tok, "POST", "git/commits", { message: `Plany ewakuacyjne: zapis ${ids.map(id => floors[id].name).join(", ")}`, tree: t.sha, parents: [ref.object.sha] });
-      await gh(tok, "PATCH", `git/refs/heads/${GH.branch}`, { sha: c.sha });
+      const idx = await repoCommit(tok, `Plany ewakuacyjne: zapis ${ids.map(id => floors[id].name).join(", ")}`, async (idx, put) => {
+        for (const id of ids) {
+          const full = Object.assign(clone(originals[id]), JSON.parse(floorState(floors[id])), { savedAt: stamp });
+          const L = idx.floors[id] = idx.floors[id] || [];
+          idx.lastN = idx.lastN || {};
+          const n = Math.max(idx.lastN[id] || 0, L.length ? L[L.length - 1].n : 0) + 1, file = `${id}_v${n}.json.enc`;
+          idx.lastN[id] = n;
+          const enc = await encBytes(new TextEncoder().encode(JSON.stringify(full)));
+          await put(`${id}.json.enc`, enc);
+          await put(`versions/${file}`, enc);
+          L.push({ n, stamp, file, note: note.trim() });
+          originals[id + "_pending"] = full;
+        }
+      });
       for (const id of ids) {
         const p = originals[id + "_pending"]; delete originals[id + "_pending"];
         originals[id] = p; const keep = F; F = floors[id]; persist(); F = keep;
@@ -833,6 +819,10 @@ async function commitPlans() {
 
 // shared: read latest index from repo, apply change, write files in one commit
 async function repoCommit(tok, message, mutate) {
+  try { return await repoCommitOnce(tok, message, mutate); }
+  catch (e) { if (e.status !== 422 && e.status !== 409) throw e; await new Promise(r => setTimeout(r, 1500)); return repoCommitOnce(tok, message, mutate); }
+}
+async function repoCommitOnce(tok, message, mutate) {
   const ref = await gh(tok, "GET", `git/ref/heads/${GH.branch}`);
   const head = await gh(tok, "GET", `git/commits/${ref.object.sha}`);
   let idx = clone(VIDX);
@@ -871,6 +861,8 @@ async function deleteVersion() {
       const i = RL.findIndex(x => x.file === file);
       if (i < 0) throw new Error("tej wersji już nie ma (ktoś ją usunął?)");
       const wasLatest = i === RL.length - 1;
+      idx.lastN = idx.lastN || {};
+      idx.lastN[F.id] = Math.max(idx.lastN[F.id] || 0, ...RL.map(x => x.n));   // never reuse a deleted number
       RL.splice(i, 1); rm(`versions/${file}`);
       if (wasLatest) {             // previous version becomes the current plan file
         const pv = RL[RL.length - 1];
