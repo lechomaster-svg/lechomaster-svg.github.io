@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <!--
   Plany ewakuacyjne - web editor
-  v2.6 (2026-12-22)
+  v2.7 (2026-12-22)
   Author: Marcin Lechowicz
   Browser version of plany_ewakuacyjne.py: move / add / delete / rotate signs,
   extinguishers and room labels on a fixed floor-plan background; export PNG / PDF.
@@ -176,7 +176,7 @@
 
 <script>
 "use strict";
-const VERSION = "v2.6 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
+const VERSION = "v2.7 (2026-12-22)", AUTHOR = "Marcin Lechowicz";
 console.log(`Plany ewakuacyjne ${VERSION} - Author: ${AUTHOR}`);
 document.title = `Plany ewakuacyjne ${VERSION}`;
 
@@ -186,7 +186,7 @@ const EXPORT_NAMES = { suterena: "rzut_sutereny", parter: "rzut_parteru", pietro
 const BG_SCALE = 4;                 // background PNGs are 4x plan units
 const STORE = "plany_ewak_v1_";     // localStorage key prefix
 const PALETTE = [
-  ["Gaśnica", "sign", { icon: "gas", w: 24, h: 24, rot: 0 }],
+  ["Gaśnica", "sign", { icon: "gas", w: 27, h: 27, rot: 0 }],
   ["Hydrant", "sign", { icon: "hyd", w: 27, h: 27, rot: 0 }],
   ["Drzwi ppoż.", "sign", { icon: "door", w: 27, h: 27, rot: 0 }],
   ["Alarm pożarowy (ROP)", "sign", { icon: "alarm", w: 27, h: 27, rot: 0 }],
@@ -197,14 +197,14 @@ const PALETTE = [
   ["Pionowo, strzałka w dół", "sign", { icon: "R", w: 44, h: 26, rot: 90 }],
   ["Pionowo, strzałka w górę", "sign", { icon: "R", w: 44, h: 26, rot: -90 }],
   ["Wyjście ewakuacyjne", "sign", { icon: "exit", w: 41, h: 29, rot: 0 }],
-  ["Krzesło ewakuacyjne", "sign", { icon: "chair", w: 24, h: 24, rot: 0 }],
+  ["Krzesło ewakuacyjne", "sign", { icon: "chair", w: 27, h: 27, rot: 0 }],
   ["Numer pomieszczenia", "room", { num: "", ppl: null, fs: 11.5, gap: 12.65 }],
 ];
 const ICON_NAMES = { gas: "Gaśnica", hyd: "Hydrant", door: "Drzwi ppoż.", alarm: "Alarm pożarowy", R: "Kierunek w prawo",
   L: "Kierunek w lewo", RD: "W dół w prawo", LD: "W dół w lewo", exit: "Wyjście ewakuacyjne",
   exit_wide: "Wyjście ewakuacyjne (szerokie)", chair: "Krzesło ewakuacyjne" };
-const ICON_SIZES = { gas: [24, 24], hyd: [27, 27], door: [27, 27], alarm: [27, 27], R: [44, 26], L: [44, 26], RD: [44, 26],
-  LD: [44, 26], exit: [41, 29], exit_wide: [49, 29], chair: [24, 24] };
+const ICON_SIZES = { gas: [27, 27], hyd: [27, 27], door: [27, 27], alarm: [27, 27], R: [44, 26], L: [44, 26], RD: [44, 26],
+  LD: [44, 26], exit: [41, 29], exit_wide: [49, 29], chair: [27, 27] };
 const FONT = "Carlito, Calibri, sans-serif";
 
 const $ = id => document.getElementById(id);
