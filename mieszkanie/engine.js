@@ -70,8 +70,13 @@ export class Engine {
       if (P.curtain) { const c = mat('fabric', P.curtain); q.rod(9, H - 14, wz + ww / 2, 1.1, ww + 62, mat('plastic', '#1c1c1f'), 'z'); q.drape(28, 3, H - 15, c, 9, wz - 14, Math.PI / 2); q.drape(28, 3, H - 15, c, 9, wz + ww + 13, Math.PI / 2); }
       else q.rod(9, H - 14, wz + ww / 2, 1.1, ww + 62, mat('plastic', '#1c1c1f'), 'z');
     });
-    side('C', q => { const r = P.lamp === 'paper' ? 24 : 17, x = this.lx = (W - 50) / 2, z = this.lz = D * .56, y = H - r - 16; this.ly = y; this.lr = r; q.cyl(x, y, z, .4, .4, H - y, wh); q.cyl(x, H - 3, z, 5, 5, 3, wh); q.ball(x, y, z, r, night ? mat('glow', '#ffe3bf', { k: 1.7 }) : mat('matte', '#faf7f2')); if (P.lamp === 'paper') for (let i = -5; i < 6; i++) { const e = i * r / 6, c = Math.sqrt(r * r - e * e) + .1; q.add(new THREE.TorusGeometry(c, .22, 6, 40), mat('matte', '#cfc4b4'), x, y + e, z, Math.PI / 2); } });
+    side('C', q => { const slat = P.lamp === 'slat', r = P.lamp === 'paper' ? 24 : slat ? 19 : 17, x = this.lx = (W - 50) / 2, z = this.lz = D * .56, y = H - r - (slat ? 26 : 16); this.ly = y; this.lr = r; q.cyl(x, y, z, .4, .4, H - y, wh); q.cyl(x, H - 3, z, 5, 5, 3, wh); if (slat) this.slats(q, x, y, z, r, night); else q.ball(x, y, z, r, night ? mat('glow', '#ffe3bf', { k: 1.7 }) : mat('matte', '#faf7f2')); if (P.lamp === 'paper') for (let i = -5; i < 6; i++) { const e = i * r / 6, c = Math.sqrt(r * r - e * e) + .1; q.add(new THREE.TorusGeometry(c, .22, 6, 40), mat('matte', '#cfc4b4'), x, y + e, z, Math.PI / 2); } });
     this.root.add(g); this.light(); this.dirty(true);
+  }
+  // Pendant made of twisted vertical blades around a small opal core
+  slats(q, x, y, z, r, night) {
+    q.ball(x, y, z, r * .36, night ? mat('glow', '#fff0dc', { k: 3.4 }) : mat('matte', '#faf7f2')); q.cyl(x, y + r * .93, z, 3.4, 3.4, 1.2, mat('lacquer', '#f1efec')); q.cyl(x, y - r * .96, z, 3.4, 3.4, 1, mat('lacquer', '#f1efec'));
+    for (let i = 0; i < 18; i++) { const g = new THREE.PlaneGeometry(1, 1, 1, 26), p = g.attributes.position; for (let j = 0; j < p.count; j++) { const t = p.getY(j) * 2.6, a = i / 18 * Math.PI * 2 + t * .55, e = p.getX(j) > 0 ? 1 : .74, c = Math.cos(t) * r * e; p.setXYZ(j, Math.cos(a) * c, Math.sin(t) * r, Math.sin(a) * c); } g.computeVertexNormals(); q.add(g, mat('shade', '#f6f3ee'), x, y, z); }
   }
   light() {
     const n = this.night; this.S.background = new THREE.Color(n ? '#1d1a20' : '#9c929b'); this.R.toneMappingExposure = n ? 1.75 : 1.85;
@@ -104,7 +109,7 @@ export class Engine {
     } else {
       const R = this.lr + 2, A = r() * 6.28, q = i ? Math.sqrt(r()) * R : 0; set(a, this.lx + Math.cos(A) * q, this.ly - R, this.lz + Math.sin(A) * q, 0, 0, 0, '#ffd9ae', 2.6, 1.42); a.target.position.copy(a.position).y -= 1;
       set(c, 40 + r() * (W - 160), H - 3, 85 + r() * (D - 125), 0, 0, 0, '#ffd6ab', .75, 1.4); c.target.position.copy(c.position).y -= 1;
-      const g = this.leds && this.leds.length ? this.leds[i % this.leds.length] : null; b.intensity = 0;
+      const g = this.leds && this.leds.length ? this.leds[i % this.leds.length] : null; b.intensity = 0; if (!g && this.P.lamp === 'slat') set(b, this.lx + (r() - .5) * 5, this.ly - 1, this.lz + (r() - .5) * 5, this.lx, H, this.lz, '#ffe2bd', 1.5, 1.35);
       if (g) { const p = new THREE.Vector3((r() - .5) * g.userData.led, -2, 7 + r() * 8).applyMatrix4(g.matrixWorld).multiplyScalar(100); set(b, p.x, p.y, p.z, p.x, 0, p.z + 25, '#ffcf9c', 1.7, 1.4); }
     }
   }

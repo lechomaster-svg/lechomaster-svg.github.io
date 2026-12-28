@@ -89,6 +89,7 @@ export function mat(kind, color = '#ffffff', extra) {
   if (kind === 'quilt') Object.assign(o, { map: T.quilt, bumpMap: T.quiltB, bumpScale: 2.4, roughness: .92, side: THREE.DoubleSide });
   if (kind === 'blind') Object.assign(o, { map: T.blind, roughness: .95, side: THREE.DoubleSide });
   if (kind === 'art') Object.assign(o, { map: T['art' + color.slice(-1)], color: new THREE.Color('#fff'), roughness: .25 });
+  if (kind === 'shade') Object.assign(o, { roughness: .7, side: THREE.DoubleSide });
   if (kind === 'leaf') Object.assign(o, { roughness: .35, side: THREE.DoubleSide });
   if (kind === 'glow') m = new THREE.MeshBasicMaterial({ color: c.multiplyScalar(extra.k) });
   else if (kind === 'velvet') m = new THREE.MeshPhysicalMaterial({ ...o, map: T.fabric, bumpMap: T.fabricB, bumpScale: .8, roughness: .9, sheen: 1, sheenRoughness: .45, sheenColor: c.clone().lerp(new THREE.Color('#fff'), .35), side: THREE.DoubleSide });
@@ -174,7 +175,7 @@ const WARM = '#ffd3a1';
 /* ---------- item builders: (kit, item, night) ---------- */
 function doors(k, x0, y0, z, w, h, n, m, style, low) { // hinged fronts
   const q = w / n;
-  for (let i = 0; i < n; i++) { k.box(x0 + i * q + .15, y0 + .15, z, q - .3, h - .3, 1.8, m, .15, 1); const s = n === 1 ? 1 : i % 2 ? -1 : 1; k.handle(x0 + (i + .5) * q + s * (q / 2 - 5), low ? y0 + 9 : Math.min(y0 + h - 12, 104), z + 1.8, style, !low); }
+  for (let i = 0; i < n; i++) { k.box(x0 + i * q + .15, y0 + .15, z, q - .3, h - .3, 1.8, m, .15, 1); const s = n === 1 ? 1 : i % 2 || i === n - 1 ? -1 : 1; k.handle(x0 + (i + .5) * q + s * (q / 2 - 5), low ? y0 + 9 : Math.min(y0 + h - 12, 104), z + 1.8, style, !low); }
 }
 function drawers(k, x0, y0, z, w, h, cols, rows, m, style) {
   const q = w / cols, e = h / rows;
@@ -194,7 +195,7 @@ export const CAT = {
     if (it.set === 0) { k.pillow(-45, 71, z0 + 38, 58, 40, 17, .15, .25, p2).pillow(-4, 71, z0 + 62, 52, 40, 16, .1, -.35, p2).pillow(24, 79, z0 + 36, 48, 42, 17, .6, .45, p2).pillow(38, 71, z0 + 64, 58, 38, 16, .1, .3, p2); }
     else { for (const a of [-1, 1]) { k.pillow(a * w * .235, 81, z0 + 23, 70, 48, 18, 1.15, 0, p1); k.pillow(a * w * .235, 78, z0 + 38, 54, 46, 17, 1.02, a * .06, p2); } k.pillow(4, 74, z0 + 54, 52, 32, 15, .95, .05, p3); }
   } },
-  nightstand: { n: 'Szafka nocna', g: 'Spanie', w: 47, d: 40, h: 70, c: '#efedea', f(k, it) {
+  nightstand: { n: 'Szafka nocna', g: 'Spanie', w: 47, d: 41, h: 67.5, c: '#efedea', f(k, it) {
     const { w, d, h } = it, m = body(it.c), x = -w / 2, z = -d / 2; for (const a of [x + 1, -x - 4]) for (const b of [z, -z - 4]) k.box(a, 0, b, 3, 18, 3, m);
     k.box(x + 1, 14, z, w - 2, 5, d - 1, m); k.box(x + 1, 18, z, 2, h - 20, d - 1, m); k.box(-x - 3, 18, z, 2, h - 20, d - 1, m); k.box(x + 1, 18, z, w - 2, h - 20, 1, m); k.box(x + 2, 18, z + 1, w - 4, h * .36, d - 4, DARK(), 0); k.box(x + 2, 18 + h * .36, z, w - 4, 1.8, d - 2, m); k.box(x, h - 2.4, z, w, 2.4, d, m, .5); drawers(k, x + 3, 18, -z - 3, w - 6, h * .36, 1, 1, m, style(it));
   } },
@@ -204,7 +205,7 @@ export const CAT = {
   wardrobe: { n: 'Szafa', g: 'Przechowywanie', w: 100, d: 60, h: 220, c: '#dbd9d6', f(k, it) {
     const { w, d, h } = it, m = body(it.c), n = Math.max(1, Math.round(w / 46)); k.box(-w / 2, 8, -d / 2, w, h - 8, d - 2, m, .2); k.box(-w / 2 + 1, 0, -d / 2, w - 2, 8, d - 6, m); k.box(-w / 2 + .3, 8.3, d / 2 - 2.4, w - .6, h - 9, .5, DARK(), 0); for (const a of [-w / 2, w / 2 - 2]) k.box(a, 0, -d / 2, 2, h, d, m, .15, 1); doors(k, -w / 2 + 2, 8, d / 2 - 1.8, w - 4, h - 8, n, m, style(it));
   } },
-  upper: { n: 'Szafki górne', g: 'Przechowywanie', w: 120, d: 38, h: 65, y: 195, c: '#dbd9d6', wall: 1, f(k, it) {
+  upper: { n: 'Szafki górne', g: 'Przechowywanie', w: 120, d: 35, h: 71, y: 189, c: '#dbd9d6', wall: 1, f(k, it) {
     const { w, d, h } = it, m = body(it.c); k.box(-w / 2, 0, -d / 2, w, h, d - 2, m, .15); k.box(-w / 2 + .3, .3, d / 2 - 2.4, w - .6, h - .6, .5, DARK(), 0); doors(k, -w / 2, 0, d / 2 - 1.8, w, h, Math.max(1, Math.round(w / 61)), m, style(it), 1);
   } },
   dresser: { n: 'Komoda', g: 'Przechowywanie', w: 162, d: 51, h: 95, c: '#efedea', f(k, it) {
@@ -252,7 +253,7 @@ export const CAT = {
   panel: { n: 'Panel ścienny z drewna', g: 'Dodatki', w: 200, d: 3, h: 195, y: 0, c: '#c9a67c', wall: 1, f(k, it) { const { w, h } = it, n = Math.max(1, Math.round(w / 30)), q = w / n; k.box(-w / 2, 0, -1.5, w, h, 1, DARK(), 0); for (let i = 0; i < n; i++) k.box(-w / 2 + i * q + .25, 0, -1, q - .5, h, 2.4, body(it.c), .25, 1); } },
   drape: { n: 'Schowek za zasłoną', g: 'Przechowywanie', w: 66, d: 48, h: 250, c: '#ad99a7', f(k, it) { k.drape(it.w - 2, 2, it.h - 2, mat('fabric', it.c), 0, it.d / 2 - 4); k.rod(0, it.h - 1, it.d / 2 - 4, 1, it.w, mat('plastic', '#1c1c1f')); } },
   board: { n: 'Deska do prasowania', g: 'Dodatki', w: 40, d: 14, h: 150, c: '#b9a5b4', f(k, it) { const h = new THREE.Shape(); h.moveTo(-17, 34); h.lineTo(-17, 118); h.quadraticCurveTo(-17, 124, -11, 124); h.lineTo(11, 124); h.quadraticCurveTo(17, 124, 17, 118); h.lineTo(17, 34); h.quadraticCurveTo(13, 8, 0, 8); h.quadraticCurveTo(-13, 8, -17, 34); const s = mat('plastic', '#17171a'), g = new THREE.ExtrudeGeometry(h, { depth: 2.5, bevelSize: .5, bevelThickness: .5 }); g.scale(1, it.h / 150, 1); k.add(g, mat('fabric', it.c), 0, 0, 1); for (const a of [-13, 13]) k.box(a - 1.1, 0, -4, 2.2, it.h, 2.2, s, .8); k.box(-14, it.h - 24, -3, 28, 22, 2.4, s, 2); } },
-  vacuum: { n: 'Odkurzacz i mop', g: 'Dodatki', w: 24, d: 16, h: 135, c: '#a8a23a', f(k, it) { k.cyl(-4, 0, 0, 7, 7, 52, mat('plastic', it.c)); k.cyl(8, 0, 0, 1.2, 1.2, it.h, mat('plastic', '#7a2a22')); } },
+  vacuum: { n: 'Miotła i mata do jogi', g: 'Dodatki', w: 24, d: 16, h: 135, c: '#a8a23a', f(k, it) { const m = mat('matte', it.c), e = mat('matte', '#5d5a26'), r = mat('plastic', '#7a2a22'); k.cyl(-4, 0, 0, 7, 7, 61, m); for (const a of [2.4, 4.2, 6]) k.add(new THREE.TorusGeometry(a, .16, 5, 32), e, -4, 61.05, 0, Math.PI / 2); k.cyl(8, 14, 0, 1.2, 1.2, it.h - 14, r); k.box(5, 9, -7, 6, 5, 14, r, 1); k.box(5.4, 0, -7.5, 5.2, 9.5, 15, mat('fabric', '#2b2b2e'), .8); } }, // key kept for saved projects
 };
 CAT.nightfloat.g = 'Spanie';
 export const COLORS = ['#efedea', '#dbd9d6', '#b8a68f', '#c9a67c', '#8a6242', '#1c2a5c', '#806b79', '#b9836a', '#8f9a86', '#cbbdab', '#8d8f93', '#26262a'];
