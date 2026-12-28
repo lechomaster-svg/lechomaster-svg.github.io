@@ -3,7 +3,7 @@
 // While the camera rests, many frames with randomly moved lights are averaged. This gives soft shadows and smooth edges.
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { Kit, mat, CAT, T } from './furniture.js?v=1.14';
+import { Kit, mat, CAT, T } from './furniture.js?v=1.15';
 
 const SEQ = [.6180339887, .7548776662, .5698402910, .8191725134, .6710436067, .5497004779, .8566748839, .7338918566], FRAMES = 72, WARM = '#ffd3a1';
 export class Engine {
@@ -38,7 +38,7 @@ export class Engine {
     this.R.setPixelRatio(this.pr); this.R.setSize(w, h, false); const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr), o = { type: THREE.HalfFloatType, depthBuffer: false };
     for (const r of [this.A, this.B, this.C]) r && r.dispose();
     this.A = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }); this.B = new THREE.WebGLRenderTarget(W, H, o); this.C = new THREE.WebGLRenderTarget(W, H, o);
-    this.W = W; this.H = H; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); if (this.view) this.go(this.view); this.dirty();
+    this.W = W; this.H = H; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); if (this.walk) this.lens(); else if (this.view) this.go(this.view); this.dirty();
   }
   dirty(env) { this.n = 0; if (env) this.env = true; }
 
@@ -128,6 +128,7 @@ export class Engine {
   }
   /* ---------- frame ---------- */
   tick(t) {
+    if (this.walk && this.P && !this.pause) this.step(t);
     if (!this.P || !this.A || this.pause) return; if (this.n >= FRAMES) return;
     if (this.relamp || this.moved && this.n > 1) { this.lampPool(); this.relamp = this.moved = false; }
     if (this.env && !this.busy) { this.env = false; this.makeEnv(); }
@@ -143,6 +144,21 @@ export class Engine {
     if (!i || i >= 10) { if (i) show = this.B.texture; this.quad.material = this.out; this.out.uniforms.a.value = show; R.setRenderTarget(null); R.render(this.qs, this.qc); R.clearDepth(); R.render(this.over, this.cam); }
     R.setRenderTarget(null); this.n++;
   }
+  /* ---------- walking inside ---------- */
+  // w: x, z in cm, yaw (positive = left) and pitch in radians, eye height; mx, my = -1..1 side and forward; free(x, z, x0, z0) tells if a person may stand there
+  enter(free, eye) {
+    const { W, D } = this.P; let x = W - 60, z = D - 30, best = 1e9; for (let a = 18; a < W - 17; a += 6) for (let b = 18; b < D - 17; b += 6) { const d = Math.hypot(a - (W - 60), b - (D - 30)); if (d < best && free(a, b)) { best = d; x = a; z = b; } }
+    this.O.enabled = false; this.view = null; this.walk = { x, z, eye, free, mx: 0, my: 0, pitch: -.12, yaw: Math.atan2(x - W * .38, z - D * .3), t: 0, at: eye }; this.lens(); this.pose();
+  }
+  lens() { this.cam.fov = this.cam.aspect < 1 ? 78 : 64; this.cam.updateProjectionMatrix(); }
+  pose() { const w = this.walk; this.cam.position.set(w.x / 100, w.at / 100, w.z / 100); this.cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.dirty(); }
+  look(dx, dy) { const w = this.walk; w.yaw += dx; w.pitch = Math.max(-1.35, Math.min(1.35, w.pitch + dy)); this.pose(); }
+  step(t) {
+    const w = this.walk, dt = Math.min(.1, (t - (w.t || t)) / 1000); w.t = t; let moved = false; if (Math.abs(w.at - w.eye) > .3) { w.at += (w.eye - w.at) * Math.min(1, dt * 6 + .02); moved = true; }
+    const l = Math.hypot(w.mx, w.my); if (l > .05) { const k = 125 * dt / Math.max(1, l), s = Math.sin(w.yaw), c = Math.cos(w.yaw), dx = (w.mx * c - w.my * s) * k, dz = (-w.mx * s - w.my * c) * k, x0 = w.x, z0 = w.z; if (w.free(x0 + dx, z0, x0, z0)) w.x += dx; if (w.free(w.x, z0 + dz, w.x, z0)) w.z += dz; moved ||= w.x !== x0 || w.z !== z0; }
+    if (moved) this.pose();
+  }
+  leave() { this.walk = null; this.O.enabled = true; this.cam.up.set(0, 1, 0); this.go('all'); }
   /* ---------- camera ---------- */
   go(v) {
     this.view = v; if (!this.P) return; const W = this.P.W / 100, D = this.P.D / 100, H = this.P.H / 100, a = this.cam.aspect, t = a < 1, k = t ? 1.2 / Math.max(a, .5) : Math.max(1, 1.35 / a);

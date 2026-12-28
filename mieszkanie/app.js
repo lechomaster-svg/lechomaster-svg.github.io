@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.14 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.15 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.14';
-import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.14';
-import { run } from './commands.js?v=1.14';
-import * as AI from './ai.js?v=1.14';
-const VERSION = 'v1.14 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.15';
+import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.15';
+import { run } from './commands.js?v=1.15';
+import * as AI from './ai.js?v=1.15';
+const VERSION = 'v1.15 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -68,12 +68,26 @@ function hit(A, B, tol = 1.5) { // separating axis test on footprints
 }
 // Things standing behind a curtain are inside it, which is not a collision
 const inside = (i, c) => { const a = -c.r * Math.PI / 180, s = Math.sin(a), k = Math.cos(a); return corners(i).every(([x, z]) => { const p = x - c.x, q = z - c.z; return Math.abs(p * k + q * s) < c.w / 2 + 2 && Math.abs(-p * s + q * k) < c.d / 2 + 2; }); };
-// A chair pushed under a desk is not a collision either
-const isSeat = i => i.t === 'chair' || i.t === 'officechair', atDesk = (i, d) => { const a = d.r * Math.PI / 180, keep = [i.x, i.z, i.r]; for (const side of [0, 10, -10, 20, -20, 30, -30]) for (const tuck of [14, 26, 36]) { if (Math.abs(side) > d.w / 2 - 20) continue; const o = d.d / 2 + i.d / 2 - tuck; i.r = d.r > 0 ? d.r - 180 : d.r + 180; if (i.r === -180) i.r = 180; i.x = d.x + Math.sin(a) * o + Math.cos(a) * side; i.z = d.z + Math.cos(a) * o - Math.sin(a) * side; const [ex, ez] = E.ext(i), R = P().room; if (i.x - ex < -.5 || i.x + ex > R.W + .5 || i.z - ez < -.5 || i.z + ez > R.D + .5) continue; if (!P().items.some(j => j !== i && solid(j) && vert(i, j) && clash(i, j, corners(i), corners(j)))) return true; } [i.x, i.z, i.r] = keep; return false; };
-const tucked = (c, d) => { if (!isSeat(c) || d.t !== 'desk' || Math.abs(Math.abs(c.r - d.r) - 180) > 1) return false; const a = d.r * Math.PI / 180, x = c.x - d.x, z = c.z - d.z; return x * Math.sin(a) + z * Math.cos(a) > d.d / 2 && Math.abs(x * Math.cos(a) - z * Math.sin(a)) < d.w / 2; };
+const isSeat = i => i.t === 'chair' || i.t === 'officechair', atDesk = (i, d, deep) => { const a = d.r * Math.PI / 180, keep = [i.x, i.z, i.r]; for (const side of [0, 10, -10, 20, -20, 30, -30]) for (const tuck of deep ? [44, 40, 34, 26] : [14, 26, 36, 44]) { if (Math.abs(side) > d.w / 2 - 20) continue; const o = d.d / 2 + i.d / 2 - tuck; i.r = d.r > 0 ? d.r - 180 : d.r + 180; if (i.r === -180) i.r = 180; i.x = d.x + Math.sin(a) * o + Math.cos(a) * side; i.z = d.z + Math.cos(a) * o - Math.sin(a) * side; const [ex, ez] = E.ext(i), R = P().room; if (i.x - ex < -.5 || i.x + ex > R.W + .5 || i.z - ez < -.5 || i.z + ez > R.D + .5) continue; if (!P().items.some(j => j !== i && solid(j) && vert(i, j) && clash(i, j, corners(i), corners(j)))) return true; } [i.x, i.z, i.r] = keep; return false; };
+// Real shape of chairs, desks and custom things as boxes [x, z, w, d, y0, y1] in their own axes, so a seat fits under a table top
+const shape = i => {
+  const { w, d, h } = i; if (i.t === 'chair') return [[0, 2.5, w, d - 5, 0, 49], [0, 3 - d / 2, w - 4, 6, 49, h]];
+  if (i.t === 'officechair') { const a = w / 62, b = d / 62, c = h / 98; return [[0, 2.5 * b, 60 * a, 47 * b, 0, 50 * c], [0, 2 * b, 60 * a, 27 * b, 50 * c, 65.5 * c], [0, -23 * b, 45 * a, 14 * b, 50 * c, h]]; }
+  if (i.t === 'desk') return [[0, 0, w, d, h - 3, h], ...[-1, 1].flatMap(a => [[a * (w / 2 - 4), 0, 3, d - 8, h - 7, h - 3], ...[-1, 1].map(b => [a * (w / 2 - 4), b * (d / 2 - 4), 3, 3, 0, h - 3])])];
+  if (i.t === 'custom' && i.parts && i.parts.length) { const b = i.base || [w, h, d], D = Math.PI / 180; return i.parts.map(p => { const [cx, sx, cy, sy, cz, sz] = [p.rx, p.ry, p.rz].flatMap(v => [Math.cos((v || 0) * D), Math.sin((v || 0) * D)]), m = [[cy * cz + sy * sx * sz, sy * sx * cz - cy * sz, sy * cx], [cx * sz, cx * cz, -sx], [cy * sx * sz - sy * cz, sy * sz + cy * sx * cz, cy * cx]], [X, Y, Z] = m.map(r => Math.abs(r[0]) * p.w + Math.abs(r[1]) * p.h + Math.abs(r[2]) * p.d), k = [w / b[0], h / b[1], d / b[2]]; return [p.x * k[0], p.z * k[2], X * k[0], Z * k[2], (p.y - Y / 2) * k[1], (p.y + Y / 2) * k[1]]; }); }
+  return [[0, 0, w, d, 0, h]];
+};
+const solids = i => { const a = i.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return shape(i).map(([x, z, w, d, y, t]) => ({ y: (i.y || 0) + y, h: t - y, k: corners({ x: i.x + x * c + z * s, z: i.z - x * s + z * c, w, d, r: i.r }) })); };
+const touch = (i, j) => { const B = solids(j); return solids(i).some(a => B.some(b => vert(a, b) && hit(a.k, b.k))); };
+// A chair let go slightly too deep, or on a desk leg, slides to the nearest place where it fits
+function settle(i) {
+  const R = P().room, L = P().items.filter(j => j !== i && solid(j)), x0 = i.x, z0 = i.z, bad = () => { const k = corners(i); return L.some(j => vert(i, j) && clash(i, j, k, corners(j))); }; if (!isSeat(i) || !bad() || !L.some(j => /desk|custom/.test(j.t) && hit(corners(i), corners(j)))) return;
+  const [ex, ez] = E.ext(i), C = []; for (let a = -40; a <= 40; a += 2) for (let b = -40; b <= 40; b += 2) { const l = Math.hypot(a, b); if (l <= 40) C.push([l, a, b]); } C.sort((p, q) => p[0] - q[0]);
+  for (const [, a, b] of C) { i.x = x0 + a; i.z = z0 + b; if (i.x - ex < -.5 || i.z - ez < -.5 || i.x + ex > R.W + .5 || i.z + ez > R.D + .5 || bad()) continue; E.move(i); return; } i.x = x0; i.z = z0;
+}
 // Is there room for a chair in front of this desk?
 const legroom = (d, L) => { const a = d.r * Math.PI / 180, o = d.d / 2 + 24, c = { t: 'chair', r: d.r, w: 48, d: 44, h: 80, y: 0, x: d.x + Math.sin(a) * o, z: d.z + Math.cos(a) * o }, k = corners(c), R = P().room; return k.every(([x, z]) => x > -1 && z > -1 && x < R.W + 1 && z < R.D + 1) && !L.some(([j, q]) => !isSeat(j) && vert(c, j) && hit(k, q)); };
-const clash = (i, j, p, q) => hit(p, q) && !tucked(i, j) && !tucked(j, i) && !(j.t === 'drape' && inside(i, j) || i.t === 'drape' && inside(j, i));
+const clash = (i, j, p, q) => hit(p, q) && touch(i, j) && !(j.t === 'drape' && inside(i, j) || i.t === 'drape' && inside(j, i));
 const vert = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
 function problems() {
   const L = P().items, R = P().room, bad = new Set(), msg = [], nm = nameOf, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
@@ -114,7 +128,7 @@ function refresh(quiet) {
   E.overlay(quiet ? null : i, p.bad.filter(j => i || !(S.cur === 0 && j.t === 'vacuum')), quiet && i ? [] : D, dims);
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('night').setAttribute('aria-pressed', night);
   $('design').innerHTML = S.list.map((d, n) => `<option value="${n}"${n === S.cur ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
-  $('views').innerHTML = VIEWS.map(v => `<button data-v="${v[0]}" aria-pressed="${view === v[0]}">${v[1]}</button>`).join('') + `<button id="dm" aria-pressed="${dims}">Wymiary</button>`;
+  $('views').innerHTML = '<button id="walk" class="pri">Wejdź do środka</button>' + VIEWS.map(v => `<button data-v="${v[0]}" aria-pressed="${view === v[0]}">${v[1]}</button>`).join('') + `<button id="dm" aria-pressed="${dims}">Wymiary</button>`;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', !sel && tab === b.dataset.p));
 }
 const sw = (list, cur, key) => `<div class="row">${list.map(c => `<button class="sw" data-k="${key}" data-c="${c}" style="background:${c}" aria-label="Kolor ${c}" aria-pressed="${c === cur}"></button>`).join('')}<input type="color" data-k="${key}" value="${cur || '#ffffff'}" aria-label="Własny kolor"></div>`;
@@ -145,7 +159,7 @@ function change(f, geo = true) { const b = snap(), i = find(sel); f(i); if (geo)
 $('design').onchange = e => { S.cur = +e.target.value; sel = null; save(); rebuild(); };
 $('undo').onclick = () => step(hist, fut); $('redo').onclick = () => step(fut, hist);
 $('night').onclick = () => { night = !night; rebuild(); };
-$('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'dm') { dims = !dims; if (dims) { sel = null; view = 'top'; E.go('top'); panel(); } } else { view = b.dataset.v; E.go(view); } refresh(); };
+$('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'walk') return walkOn(); if (b.id === 'dm') { dims = !dims; if (dims) { sel = null; view = 'top'; E.go('top'); panel(); } } else { view = b.dataset.v; E.go(view); } refresh(); };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = null; tab = tab === b.dataset.p ? null : b.dataset.p; panel(); $('panel').scrollTop = 0; refresh(); };
 const roomApply = f => { const o = { ...P().room }; f(P().room); const n = P().room; E.setRoom(n, night); for (const i of P().items) { const [ex, ez] = E.ext(i); if (n.D !== o.D && (Math.abs(i.r) === 180 || i.z + ez > o.D - 30 && i.z > o.D * .6)) i.z += n.D - o.D; if (n.W !== o.W && (i.r === -90 || i.x + ex > o.W - 30 && i.x > o.W * .6)) i.x += n.W - o.W; if (CAT[i.t].wall) place(i, i.x, i.z, 'wall'); else place(i, i.x, i.z); E.move(i); } E.relamp = true; };
 const roomSet = f => { const b = snap(); roomApply(f); commit(b); panel(); };
@@ -203,7 +217,7 @@ function command(text) {
   const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, onto, isSeat, atDesk, riders, inside, roomApply,
     make: (t, src) => ({ ...(src ? clone(src) : mk(t, P().room.W / 2, P().room.D / 2)), id: Math.max(0, ...P().items.map(j => j.id)) + 1 }), commitItem: i => { P().items.push(i); E.setItem(i); }, remove: i => { P().items = P().items.filter(j => j !== i); E.drop(i.id); if (sel === i.id) sel = null; },
     update: i => E.setItem(i), moved: i => { i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); E.env = E.relamp = true; }, select: i => { sel = i; tab = null; }, undo: () => { hop = true; const n = hist.length; step(hist, fut); return n > 0; }, redo: () => { hop = true; const n = fut.length; step(fut, hist); return n > 0; },
-    night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });
+    walk: () => walkOn(), night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });
   if (hop || at !== S.cur) refresh(); else commit(prev);
   // Keep the model visible after a command; the item panel opens on tap
   if (sel !== id || !sel) tab = null; $('panel').hidden = true; tell(r.say); hints(r.chips); return r;
@@ -262,10 +276,26 @@ if (window.visualViewport && matchMedia('(pointer:coarse)').matches) { const f =
 function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); try { const d = window.claude && window.claude.use && await window.claude.use('downloads'); if (d) return void await d.save({ filename: 'sypialnia.png', data: b }); } catch (x) { return toast('Nie zapisano obrazu'); } const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
 
 /* ---------- touch and mouse on the model ---------- */
+// First-person walk: drag to look, joystick or WASD / arrows to move
+const BODY = 17, EYE = { adult: 165, child: 120 };
+function standFree(x, z, x0, z0) { // a person is a 34 cm wide circle; walls and furniture stop them
+  const R = P().room; if (x < BODY || z < BODY || x > R.W - BODY || z > R.D - BODY) return false; const top = E.walk ? E.walk.eye + 8 : 170, gap = (i, X, Z) => { const a = i.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), p = X - i.x, q = Z - i.z; return Math.hypot(Math.max(0, Math.abs(p * c - q * s) - i.w / 2), Math.max(0, Math.abs(p * s + q * c) - i.d / 2)); };
+  for (const i of P().items) { if (!solid(i) || i.y > top || i.y + i.h < 12) continue; const g = gap(i, x, z); if (g < BODY && (x0 === undefined || g <= gap(i, x0, z0))) return false; } // stepping out of something is always allowed
+  return true;
+}
+function walkOn() { sel = tab = null; panel(); refresh(); document.body.classList.add('walk'); $('walkui').hidden = false; $('stage').append($('walkui')); E.enter(standFree, EYE.adult); $('tall').textContent = 'Wzrost: dorosły'; toast(matchMedia('(pointer:coarse)').matches ? 'Lewe kółko: chodzenie. Przeciągnij obraz, żeby się rozejrzeć.' : 'Chodź klawiszami W A S D lub strzałkami. Przeciągnij myszą, żeby się rozejrzeć.'); }
+function walkOff() { document.body.classList.remove('walk'); $('walkui').hidden = true; view = 'all'; E.leave(); refresh(); }
+{ const K = new Set(), M = { w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] }, apply = () => { if (!E.walk) return; let x = 0, y = 0; for (const k of K) { x += M[k][0]; y += M[k][1]; } E.walk.mx = x; E.walk.my = y; };
+  addEventListener('keydown', e => { if (!E || !E.walk) return; const k = e.key.toLowerCase(); if (k === 'escape') { K.clear(); return walkOff(); } if (M[k]) { e.preventDefault(); K.add(k); apply(); } }); addEventListener('keyup', e => { if (K.delete(e.key.toLowerCase()) && E) apply(); }); addEventListener('blur', () => { K.clear(); if (E) apply(); });
+  const j = $('joy'), nub = j.firstElementChild; let id = null; const mv = e => { if (e.pointerId !== id || !E.walk) return; const b = j.getBoundingClientRect(), r = b.width / 2, x = (e.clientX - b.left - r) / (r * .7), y = (e.clientY - b.top - r) / (r * .7), l = Math.max(1, Math.hypot(x, y)); E.walk.mx = x / l; E.walk.my = -y / l; nub.style.transform = `translate(${x / l * r * .55}px,${y / l * r * .55}px)`; }, end = e => { if (e.pointerId !== id) return; id = null; nub.style.transform = ''; if (E.walk) E.walk.mx = E.walk.my = 0; };
+  j.onpointerdown = e => { id = e.pointerId; j.setPointerCapture(id); mv(e); }; j.onpointermove = mv; j.onpointerup = j.onpointercancel = end;
+  $('exit').onclick = walkOff; $('tall').onclick = () => { const c = E.walk.eye === EYE.adult; E.walk.eye = c ? EYE.child : EYE.adult; $('tall').textContent = c ? 'Wzrost: dziecko' : 'Wzrost: dorosły'; }; }
 function pointers(cv) {
+  // Looking around in walk mode
+  let L = null; cv.addEventListener('pointerdown', e => { if (!E.walk || L) return; L = [e.pointerId, e.clientX, e.clientY]; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* pointer already gone */ } }); cv.addEventListener('pointermove', e => { if (!E.walk || !L || e.pointerId !== L[0]) return; const k = 1.5 * E.cam.fov / 60 / cv.clientHeight; E.look((e.clientX - L[1]) * k, (e.clientY - L[2]) * k); L[1] = e.clientX; L[2] = e.clientY; }); for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { if (L && e.pointerId === L[0]) L = null; });
   let down = null, pts = new Set();
   cv.addEventListener('pointerdown', e => {
-    pts.add(e.pointerId); if (pts.size > 1) { if (down && down.moved) finish(); down = null; E.O.enabled = true; return; }
+    if (E.walk) return; pts.add(e.pointerId); if (pts.size > 1) { if (down && down.moved) finish(); down = null; E.O.enabled = true; return; }
     const id = E.pick(e, sel); down = { id, x: e.clientX, y: e.clientY, drag: id && id === sel };
     if (down.drag) { E.O.enabled = false; E.busy = true; const i = find(id), wall = CAT[i.t].wall; down.wall = wall && E.O.getPolarAngle() > .5; const p = down.wall ? E.onWall(e, i) : E.onPlane(e, i.y + (wall ? 0 : 0)); if (p) down.off = down.wall ? [p[0] - i.x, p[1] - i.y, p[2] - i.z] : [p[0] - i.x, p[1] - i.z]; else down.drag = false; before = snap(); down.ride = riders(i).map(j => [j, j.x - i.x, j.z - i.z]); }
   }, true);
@@ -275,11 +305,11 @@ function pointers(cv) {
     else { const p = E.onPlane(e, i.y); if (!p) return; place(i, p[0] - down.off[0], p[1] - down.off[1], 'drag'); if (canSit(i)) i.y = surface(i); for (const [j, a, b] of down.ride) { j.x = i.x + a; j.z = i.z + b; E.move(j); } }
     i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); refresh();
   });
-  const finish = () => { E.O.enabled = true; E.busy = false; if (down && down.drag && down.moved) { E.env = true; E.relamp = true; E.dirty(); commit(before); panel(); } };
-  const up = e => { pts.delete(e.pointerId); if (!down) { E.O.enabled = true; E.busy = false; return; } if (!down.moved && e.type === 'pointerup') { if (down.id !== sel) select(down.id); else if (down.id) { panel(); refresh(); } if (!down.id && tab) { tab = null; panel(); refresh(); } } finish(); down = null; };
+  const finish = () => { E.O.enabled = true; E.busy = false; if (down && down.drag && down.moved) { E.env = true; E.relamp = true; E.dirty(); const i = find(sel); if (i) settle(i); commit(before); panel(); } };
+  const up = e => { pts.delete(e.pointerId); if (E.walk) return; if (!down) { E.O.enabled = true; E.busy = false; return; } if (!down.moved && e.type === 'pointerup') { if (down.id !== sel) select(down.id); else if (down.id) { panel(); refresh(); } if (!down.id && tab) { tab = null; panel(); refresh(); } } finish(); down = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
-addEventListener('keydown', e => { if (/INPUT|SELECT/.test(document.activeElement.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(fut, hist) : step(hist, fut); } const i = sel && find(sel); if (!i) return; if (e.key === 'Delete' || e.key === 'Backspace') $('panel').querySelector('[data-a=del]')?.click(); if (e.key === 'Escape') select(null); const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; change(j => place(j, j.x + m[0] * k, j.z + m[1] * k, CAT[j.t].wall ? 'wall' : 0), false); } });
+addEventListener('keydown', e => { if (E && E.walk) return; if (/INPUT|SELECT/.test(document.activeElement.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(fut, hist) : step(hist, fut); } const i = sel && find(sel); if (!i) return; if (e.key === 'Delete' || e.key === 'Backspace') $('panel').querySelector('[data-a=del]')?.click(); if (e.key === 'Escape') select(null); const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; change(j => place(j, j.x + m[0] * k, j.z + m[1] * k, CAT[j.t].wall ? 'wall' : 0), false); } });
 
 function fromLink(s) { const m = String(s).match(/#p=([\w-]+)/); if (!m) return false; try { const p = clean(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))); if (!p) return false; p.name = (p.name.replace(/ – z linku$/, '') + ' – z linku').slice(0, 40); S.list.push(p); S.cur = S.list.length - 1; save(); return true; } catch (e) { return false; } }
 /* ---------- start ---------- */

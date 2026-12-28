@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Mieszkanie 3D v1.14 (2026-12-28) | Author: Marcin Lechowicz -->
+<!-- Mieszkanie 3D v1.15 (2026-12-28) | Author: Marcin Lechowicz -->
 <html lang="pl">
 <head>
 <meta charset="utf-8">
@@ -29,6 +29,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #warn{position:absolute;left:10px;right:10px;top:10px;margin:auto;width:fit-content;max-width:calc(100% - 20px);background:#fff;color:var(--warn);border-radius:10px;padding:8px 12px;font-size:15px;font-weight:600;pointer-events:none}
 #ver{position:absolute;left:10px;bottom:8px;max-width:calc(100% - 140px);font-size:13px;color:#fff;background:rgba(38,32,43,.62);border-radius:7px;padding:3px 8px;pointer-events:none}
 #ailink{position:absolute;right:10px;bottom:8px;min-height:44px;display:flex;align-items:center;background:var(--on);color:#fff;text-decoration:none;border-radius:10px;padding:0 13px;font-size:15px;font-weight:600}
+body.walk #side,body.walk #warn,body.walk #ver,body.walk #ailink{display:none}#wtop{position:absolute;top:10px;left:10px;display:flex;gap:8px}#joy{position:absolute;left:20px;bottom:calc(22px + var(--b));width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.75);touch-action:none;display:grid;place-items:center;-webkit-user-select:none;user-select:none}#joy i{width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none}body.walk #toast{bottom:auto;top:66px}
 #toast{position:absolute;left:0;right:0;bottom:12px;margin:auto;width:fit-content;max-width:calc(100% - 24px);background:var(--ink);color:#fff;border-radius:10px;padding:9px 14px;font-size:15px;pointer-events:none}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;background:var(--bg);scrollbar-width:none}
@@ -58,11 +59,11 @@ input[type=color]{width:44px;height:44px;border:1px solid #a9a1a6;border-radius:
 <header><h1>Mieszkanie 3D</h1><select id="design" aria-label="Projekt"></select>
 <button class="ic" id="undo" aria-label="Cofnij">↶</button><button class="ic" id="redo" aria-label="Ponów">↷</button><button id="night" aria-pressed="false">Wieczór</button></header>
 <div id="mid">
-<div id="stage"><div id="load">Wczytuję model…</div><div id="warn" hidden role="status"></div><div id="ver"></div><a id="ailink" href="https://claude.ai/artifact/RWbkRkeZcCag3aK3MDN847" hidden>Wersja z AI</a><div id="toast" hidden role="status"></div></div>
+<div id="stage"><div id="load">Wczytuję model…</div><div id="warn" hidden role="status"></div><div id="walkui" hidden><div id="wtop"><button id="exit" class="pri">Wyjdź</button><button id="tall">Wzrost: dorosły</button></div><div id="joy" aria-label="Chodzenie"><i></i></div></div><div id="ver"></div><a id="ailink" href="https://claude.ai/artifact/RWbkRkeZcCag3aK3MDN847" hidden>Wersja z AI</a><div id="toast" hidden role="status"></div></div>
 <div id="side"><div class="chips" id="views"></div><section id="panel" hidden></section>
 <form id="cmd" autocomplete="off"><div id="say" role="status" hidden></div><div id="hint" class="row" hidden></div><div id="pic" hidden><img id="picimg" alt="Wybrane zdjęcie"><span>Napisz, gdzie to postawić, i podaj wymiary, jeśli je znasz.</span><button type="button" id="picx">Usuń zdjęcie</button></div><div class="ask"><button type="button" class="ic" id="cam" aria-label="Dodaj zdjęcie mebla" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.500a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg></button><input type="file" id="file" accept="image/*" hidden><input type="text" id="q" maxlength="300" enterkeyhint="send" autocapitalize="off" aria-label="Napisz, co zmienić" placeholder="Napisz, co zmienić, np. dodaj fotel"><button type="button" class="pri" id="go">Zrób</button></div></form>
 <nav><button class="pri" data-p="add">Dodaj mebel</button><button data-p="room">Pokój</button><button data-p="more">Projekt</button></nav></div>
 </div>
-<script type="module" src="app.js?v=1.14"></script>
+<script type="module" src="app.js?v=1.15"></script>
 <noscript>Aplikacja wymaga JavaScript.</noscript>
 </body></html>
