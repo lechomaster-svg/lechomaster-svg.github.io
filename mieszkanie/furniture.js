@@ -3,7 +3,7 @@
 // All sizes are in centimetres. Item origin = centre of the footprint on the floor, back side towards -Z.
 import * as THREE from 'three';
 import { mergeGeometries } from './lib/BufferGeometryUtils.js';
-import { CLOTH, ART } from './assets.js?v=1.12';
+import { CLOTH, ART } from './assets.js?v=1.13';
 import { RoundedBoxGeometry } from './lib/RoundedBoxGeometry.js';
 
 /* ---------- procedural textures ---------- */
@@ -267,6 +267,14 @@ export const CAT = {
   board: { n: 'Deska do prasowania', g: 'Dodatki', w: 40, d: 14, h: 150, c: '#b9a5b4', f(k, it) { const h = new THREE.Shape(); h.moveTo(-17, 34); h.lineTo(-17, 118); h.quadraticCurveTo(-17, 124, -11, 124); h.lineTo(11, 124); h.quadraticCurveTo(17, 124, 17, 118); h.lineTo(17, 34); h.quadraticCurveTo(13, 8, 0, 8); h.quadraticCurveTo(-13, 8, -17, 34); const s = mat('plastic', '#17171a'), g = new THREE.ExtrudeGeometry(h, { depth: 2.5, bevelSize: .5, bevelThickness: .5 }); g.scale(1, it.h / 150, 1); k.add(g, mat('fabric', it.c), 0, 0, 1); for (const a of [-13, 13]) k.box(a - 1.1, 0, -4, 2.2, it.h, 2.2, s, .8); k.box(-14, it.h - 24, -3, 28, 22, 2.4, s, 2); } },
   vacuum: { n: 'Miotła i mata do jogi', g: 'Dodatki', w: 24, d: 16, h: 135, c: '#a8a23a', f(k, it) { const m = mat('matte', it.c), e = mat('matte', '#5d5a26'), r = mat('plastic', '#7a2a22'); k.cyl(-4, 0, 0, 7, 7, 61, m); for (const a of [2.4, 4.2, 6]) k.add(new THREE.TorusGeometry(a, .16, 5, 32), e, -4, 61.05, 0, Math.PI / 2); k.cyl(8, 14, 0, 1.2, 1.2, it.h - 14, r); k.box(5, 9, -7, 6, 5, 14, r, 1); k.box(5.4, 0, -7.5, 5.2, 9.5, 15, mat('fabric', '#2b2b2e'), .8); } }, // key kept for saved projects
 };
+CAT.officechair = { n: 'Krzesło biurowe', g: 'Praca i siedzenie', w: 62, d: 62, h: 98, c: '#3a3d44', f(k, it, night) {
+  const P = [], a = (s, x, y, z, w, h, d, c, m, o = {}) => P.push({ s, x, y, z, w, h, d, c, m, rx: 0, ry: 0, rz: 0, ...o }), B = '#1f2023';
+  for (let i = 0; i < 5; i++) { const t = i * 72, r = t * Math.PI / 180; a('box', Math.sin(r) * 14, 8, Math.cos(r) * 14, 4, 2.6, 28, B, 'plastic', { ry: t, r: .9 }); a('cyl', Math.sin(r) * 27, 3, Math.cos(r) * 27, 6, 2.6, 6, B, 'plastic', { rz: 90, ry: t }); a('cyl', Math.sin(r) * 27, 6.2, Math.cos(r) * 27, 2, 3, 2, B, 'plastic'); }
+  a('cyl', 0, 14, 0, 7, 12, 7, B, 'plastic'); a('cyl', 0, 28, 0, 4, 24, 4, '#c4c6ca', 'metal'); a('box', 0, 40, 0, 26, 3, 24, B, 'plastic', { r: 1 }); a('box', 0, 45.5, 2, 49, 9, 47, it.c, 'fabric', { r: 4 });
+  a('box', 0, 50, -24, 7, 26, 2.4, B, 'plastic', { rx: -8, r: 1 }); a('box', 0, 74, -23, 45, 47, 7, it.c, 'fabric', { rx: -9, r: 3.4 });
+  for (const s of [-1, 1]) { a('box', s * 27.5, 52, 0, 3, 22, 5, B, 'plastic', { r: 1 }); a('box', s * 27.5, 64, 2, 6, 3, 27, B, 'plastic', { r: 1.4 }); a('box', s * 20, 41, 0, 16, 2, 5, B, 'plastic', { r: .8 }); }
+  k.parts(P, [it.w / 62, it.h / 98, it.d / 62], night);
+} };
 CAT.laptop = { n: 'Laptop', g: 'Oświetlenie i sprzęt', w: 33, d: 30, h: 22, y: 75, c: '#b9bcc1', top: 1, f(k, it, night) {
   const P = [], b = (x, y, z, w, h, d, c, m, o = {}) => P.push({ s: 'box', x, y, z, w, h, d, c, m, rx: 0, ry: 0, rz: 0, r: .05, ...o });
   b(0, .8, 3.8, 33, 1.5, 22.4, it.c, 'metal', { r: .6 }); b(0, 1.52, .6, 28.6, .12, 11, '#1b1c1f', 'plastic'); b(0, 1.57, 11, 11.5, .06, 7, '#a4a7ac', 'metal');
