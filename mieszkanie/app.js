@@ -1,9 +1,10 @@
-// Mieszkanie 3D v1.5 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.6 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.5';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.5';
-import { run } from './commands.js?v=1.5';
-const VERSION = 'v1.5 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.6';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.6';
+import { run } from './commands.js?v=1.6';
+import * as AI from './ai.js?v=1.6';
+const VERSION = 'v1.6 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -116,6 +117,7 @@ function panel() {
     <h3>Zasłony</h3>${sw(['#ad99a7', '#cbbdab', '#ece4d9', '#46506e', '#8f9a86'], r.curtain, 'curtain')}<div class="row" style="margin-top:8px"><button data-a="nocur" aria-pressed="${!r.curtain}">Bez zasłon</button></div>
     <h3>Lampa sufitowa i drzwi</h3><div class="row"><button data-lamp="globe" aria-pressed="${r.lamp === 'globe'}">Kula</button><button data-lamp="slat" aria-pressed="${r.lamp === 'slat'}">Lamelowa</button><button data-lamp="paper" aria-pressed="${r.lamp === 'paper'}">Papierowa</button><button data-a="door" aria-pressed="${r.door > 0}">Drzwi otwarte</button></div>`; }
   else p.innerHTML = head('Projekt') + `<label>Nazwa<input type="text" id="nm" maxlength="40" value="${esc(P().name)}"></label><div class="row" style="margin-top:10px"><button data-a="copy">Utwórz kopię</button><button data-a="link">Kopiuj link</button><button data-a="img">Zapisz obraz</button><button data-a="reset">${S.cur < 4 ? 'Przywróć początkowy' : 'Usuń projekt'}</button></div>
+    <label style="margin-top:10px">Wczytaj projekt z linku<input type="text" id="imp" placeholder="Wklej link z „Kopiuj link”"></label>
     <p class="n">Zmiany zapisują się same, tylko w tej przeglądarce. Żeby otworzyć projekt na innym telefonie lub komputerze, użyj „Kopiuj link”.</p><p class="n">Mieszkanie 3D ${VERSION}<br>Autor: ${AUTHOR}</p>`;
 }
 function select(id, keep) { sel = id; if (id) tab = null; if (!keep) panel(); refresh(); }
@@ -144,7 +146,7 @@ $('panel').onclick = async e => {
     case 'nocur': roomSet(r => r.curtain = r.curtain ? null : '#cbbdab'); break;
     case 'door': roomSet(r => r.door = r.door ? 0 : 90); break;
     case 'copy': { const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); panel(); refresh(); toast('Kopia gotowa. Zmieniasz teraz kopię.'); break; }
-    case 'link': { const u = location.origin + location.pathname + '#p=' + btoa(unescape(encodeURIComponent(JSON.stringify(P())))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); try { await navigator.clipboard.writeText(u); toast('Link skopiowany'); } catch (x) { prompt('Skopiuj link:', u); } break; }
+    case 'link': { const u = 'https://lechowicz.org/mieszkanie/#p=' + btoa(unescape(encodeURIComponent(JSON.stringify(P())))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); try { await navigator.clipboard.writeText(u); toast('Link skopiowany'); } catch (x) { const l = $('imp'); l.value = u; l.select(); toast('Skopiuj zaznaczony link'); } break; }
     case 'img': image(); break;
     case 'reset': if (Date.now() - resetArm > 4000) { resetArm = Date.now(); b.textContent = 'Na pewno? Naciśnij ponownie'; break; } resetArm = 0; if (S.cur < 4) { const prev = snap(); S.list[S.cur] = preset(S.cur); commit(prev); } else { S.list.splice(S.cur, 1); S.cur = 0; hist = []; fut = []; save(); } rebuild(); break;
   }
@@ -160,6 +162,7 @@ function spot(n) { // first free place on the floor or on a wall
 $('panel').onchange = e => {
   const t = e.target, v = parseFloat(String(t.value).replace(',', '.')), i = sel && find(sel);
   if (t.type === 'color') return i ? change(j => j.c = t.value) : roomSet(r => r[t.dataset.k] = t.value);
+  if (t.id === 'imp') { if (!t.value.trim() || !fromLink(t.value)) { if (t.value.trim()) toast('To nie jest link do projektu'); return; } sel = null; rebuild(); return toast('Wczytano projekt'); }
   if (t.id === 'nm') { P().name = t.value.trim().slice(0, 40) || 'Projekt'; save(); return refresh(); }
   if (!(v >= +t.min && v <= +t.max)) { toast(`Wpisz wartość od ${t.min} do ${t.max} cm`); return panel(); }
   if (t.id[0] === 'r' && t.id.length === 2) return roomSet(r => r[t.id[1]] = v);
@@ -185,18 +188,50 @@ function command(text) {
     night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });
   if (hop || at !== S.cur) refresh(); else commit(prev);
   // Keep the model visible after a command; the item panel opens on tap
-  if (sel !== id || !sel) tab = null; $('panel').hidden = true; const s = $('say'); s.textContent = r.say; s.hidden = false; hints(r.chips); return r;
+  if (sel !== id || !sel) tab = null; $('panel').hidden = true; tell(r.say); hints(r.chips); return r;
 }
-const START = ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa', 'zamień komodę na konsolę', 'cofnij'];
+const START_AI = ['zrób przytulniej', 'co byś tu zmienił?', 'zmieść biurko, ale nie zasłaniaj okna', 'urządź w stylu skandynawskim'], START = ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa', 'zamień komodę na konsolę', 'cofnij'];
 function hints(l) { const h = $('hint'); h.replaceChildren(...l.map(x => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x; return b; })); h.hidden = !l.length; }
-$('cmd').onsubmit = e => { e.preventDefault(); const q = $('q'), v = q.value.trim(); if (!v) return hints(START); try { command(v); q.value = ''; q.blur(); } catch (x) { console.error(x); $('say').textContent = 'Nie udało się wykonać tego polecenia. Napisz je inaczej.'; $('say').hidden = false; rebuild(); } };
+const tell = (s, busy) => { const e = $('say'); e.textContent = s; e.hidden = !s; e.classList.toggle('busy', !!busy); };
+// Wishes, questions and longer sentences go to Claude when it is available; short clear commands stay local
+const WISH = /\?|\b(ale|zeby|żeby|aby|bardziej|przytul\w*|ładn\w*|ladn\w*|nowocz\w*|pomys\w*|zapropon\w*|dorad\w*|co byś|co bys|jak\w*|styl\w*|zmieść|zmiesc|zmieśc\w*|urządź|urzadz|zaprojekt\w*|pasuj\w*|zrób|zrob|więcej miejsca|wiecej miejsca)\b/i;
+let busy = null;
+async function send() {
+  const q = $('q'), v = q.value.trim(); if (busy) return busy.abort(); if (!v) return hints(START);
+  try {
+    if (!AI.ready() || !WISH.test(v) && v.split(/\s+/).length <= 12) { const prev = snap(), at = S.cur, h = hist.length, r = command(v); if (r.ok || !AI.ready()) { q.value = ''; q.blur(); return; } if (at === S.cur && prev !== snap()) { S.list[S.cur] = JSON.parse(prev); hist.length = h; save(); rebuild(); } }
+    await wish(v); q.value = ''; q.blur();
+  } catch (x) { console.error(x); tell('Nie udało się wykonać tego polecenia. Napisz je inaczej.'); rebuild(); }
+}
+async function wish(text) {
+  const ctl = busy = new AbortController(), n = S.cur; $('go').textContent = 'Stop'; hints([]); tell('Claude projektuje…', 1);
+  try { const a = await AI.ask(text, P(), CAT, problems().msg, sel, ctl.signal); if (n !== S.cur) return tell('Zmieniono projekt, zanim Claude skończył. Nic nie zostało zmienione.'); const left = apply(a.ops); tell(a.reply + (left ? ' ' + left : '')); hints(a.ops.length ? ['cofnij'] : []); }
+  catch (e) { if (!e || !e.code) throw e; tell(AI.explain(e)); }
+  finally { busy = null; $('go').textContent = 'Zrób'; }
+}
+function apply(ops) { // carry out checked operations as one undoable step
+  const prev = snap(), p = P(), was = new Set(problems().msg), touched = [], F = ['x', 'y', 'z', 'r', 'w', 'd', 'h', 'c', 'set', 'bar', 'art'];
+  for (const o of ops) {
+    if (o.op === 'night') { night = !!o.on; continue; } if (o.op === 'room') { for (const k of ['W', 'D', 'H', 'wall', 'accent', 'floor', 'curtain', 'lamp', 'door']) if (k in o) p.room[k] = o[k]; continue; }
+    if (o.op === 'remove') { p.items = p.items.filter(i => i.id !== o.id); continue; }
+    let i = o.op === 'set' ? p.items.find(j => j.id === o.id) : null; if (o.op === 'add' && Object.hasOwn(CAT, o.t) && p.items.length < 80) { i = mk(o.t, p.room.W / 2, p.room.D / 2); i.id = Math.max(0, ...p.items.map(j => j.id)) + 1; p.items.push(i); } if (!i) continue;
+    const ride = o.op === 'set' ? riders(i).map(j => [j, j.x - i.x, j.z - i.z]) : [], old = i.y + i.h; for (const k of F) if (k in o && (k !== 'set' || CAT[i.t].set !== undefined) && (k !== 'art' || CAT[i.t].art)) i[k] = o[k]; if (['x', 'z', 'r', 'w', 'd', 'h', 'y'].some(k => k in o)) touched.push(i.id);
+    for (const [j, a, b] of ride) if (!ops.some(k => k.op === 'set' && k.id === j.id)) { j.x = i.x + a; j.z = i.z + b; j.y += i.y + i.h - old; }
+  }
+  const ids = p.items.filter(i => Object.hasOwn(CAT, i.t)).map(i => i.id), c = clean(p); c.items.forEach((i, k) => i.id = ids[k]); S.list[S.cur] = c;
+  // Nudge anything that still collides to the nearest free place
+  let stuck = 0; for (const id of touched) { const i = find(id); if (!i) continue; const wall = CAT[i.t].wall; if (wall) { const r = ((Math.round(i.r / 90) * 90 + 180) % 360 + 360) % 360 - 180; i.r = r === -180 ? 180 : r; } place(i, i.x, i.z, wall ? 'wall' : 0); if (canSit(i)) { const y = surface(i); if (y) i.y = y; } }
+  for (const id of touched) { const i = find(id); if (!i || CAT[i.t].flat || i.t === 'bed') continue; if (problems().bad.includes(i) && !(canSit(i) && i.y > 0)) { const x = i.x, z = i.z, r = i.r; if (!seek(i, j => Math.hypot(j.x - x, j.z - z) + (j.r === r ? 0 : 25))) stuck++; } }
+  tab = null; if (sel && !find(sel)) sel = null; commit(prev); rebuild(); $('panel').hidden = true; const now = problems().msg.filter(m => !was.has(m)); return now.length ? 'Uwaga: ' + now[0].charAt(0).toLowerCase() + now[0].slice(1) + '.' : '';
+}
+$('go').onclick = send; $('cmd').onsubmit = e => { e.preventDefault(); }; $('q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
 $('hint').onpointerdown = e => e.preventDefault();
-$('hint').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.textContent; $('cmd').requestSubmit(); } };
-$('q').onfocus = () => { if ($('hint').hidden) hints(START); };
+$('hint').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.textContent; send(); } };
+$('q').onfocus = () => { if ($('hint').hidden && !busy) hints(AI.ready() ? START_AI : START); };
 // Shrink the app to the area above the on-screen keyboard
 if (window.visualViewport && matchMedia('(pointer:coarse)').matches) { const f = () => { const v = visualViewport, k = document.activeElement === $('q') && innerHeight - v.height > 120; document.body.classList.toggle('kb', k); document.body.style.height = k ? v.height + 'px' : ''; if (k) scrollTo(0, 0); }; visualViewport.addEventListener('resize', f); $('q').addEventListener('blur', () => setTimeout(f, 60)); }
 
-function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
+function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); try { const d = window.claude && window.claude.use && await window.claude.use('downloads'); if (d) return void await d.save({ filename: 'sypialnia.png', data: b }); } catch (x) { return toast('Nie zapisano obrazu'); } const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
 
 /* ---------- touch and mouse on the model ---------- */
 function pointers(cv) {
@@ -218,8 +253,10 @@ function pointers(cv) {
 }
 addEventListener('keydown', e => { if (/INPUT|SELECT/.test(document.activeElement.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(fut, hist) : step(hist, fut); } const i = sel && find(sel); if (!i) return; if (e.key === 'Delete' || e.key === 'Backspace') $('panel').querySelector('[data-a=del]')?.click(); if (e.key === 'Escape') select(null); const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; change(j => place(j, j.x + m[0] * k, j.z + m[1] * k, CAT[j.t].wall ? 'wall' : 0), false); } });
 
+function fromLink(s) { const m = String(s).match(/#p=([\w-]+)/); if (!m) return false; try { const p = clean(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))); if (!p) return false; p.name = (p.name.replace(/ – z linku$/, '') + ' – z linku').slice(0, 40); S.list.push(p); S.cur = S.list.length - 1; save(); return true; } catch (e) { return false; } }
 /* ---------- start ---------- */
 try {
-  const m = location.hash.match(/^#p=([\w-]+)$/); if (m) { try { const p = clean(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))); if (p) { p.name = (p.name + ' – z linku').slice(0, 40); S.list.push(p); S.cur = S.list.length - 1; save(); } } catch (x) { setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); } history.replaceState(null, '', location.pathname); }
-  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, P, select, get sel() { return sel; } };
+  if (/^#p=/.test(location.hash)) { if (!fromLink(location.hash)) setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); history.replaceState(null, '', location.pathname); }
+  AI.connect().then(ok => { if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
+  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, send, apply, P, select, get sel() { return sel; } };
 } catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }

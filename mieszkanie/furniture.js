@@ -3,6 +3,7 @@
 // All sizes are in centimetres. Item origin = centre of the footprint on the floor, back side towards -Z.
 import * as THREE from 'three';
 import { mergeGeometries } from './lib/BufferGeometryUtils.js';
+import { CLOTH, ART } from './assets.js?v=1.6';
 import { RoundedBoxGeometry } from './lib/RoundedBoxGeometry.js';
 
 /* ---------- procedural textures ---------- */
@@ -67,7 +68,7 @@ export function makeTextures() {
   // Day-and-night blind, tile = 14 cm
   T.blind = texture(8, 128, (x, y) => y % 128 < 72 ? [246, 243, 239] : [214, 206, 199]);
   const L = new THREE.TextureLoader();
-  for (const k of [1, 2]) { T['art' + k] = L.load(`data/art-${k}.jpg`, () => T.onload && T.onload()); T['art' + k].colorSpace = THREE.SRGBColorSpace; }
+  for (const k of [1, 2]) { T['art' + k] = L.load(ART[k - 1], () => T.onload && T.onload()); T['art' + k].colorSpace = THREE.SRGBColorSpace; }
 }
 
 /* ---------- materials ---------- */
@@ -102,7 +103,7 @@ const TILE = { wood: [60, 120], floor: [154.4, 258], fabric: [24, 24], velvet: [
 /* ---------- geometry helpers ---------- */
 let cloth;
 export async function loadCloth() {
-  const b = await (await fetch('data/cloth.bin')).arrayBuffer();
+  const b = Uint8Array.from(atob(CLOTH), c => c.charCodeAt(0)).buffer;
   const S = 106 * 96, H = 111 * 29, P = (b.byteLength - (S + H) * 6 - 34 * 24 * 2 * 8) / 6;
   cloth = { spread: new Int16Array(b, 0, S * 3), thr: new Int16Array(b, S * 6, H * 3), pil: new Int16Array(b, (S + H) * 6, P * 3), pix: new Uint16Array(b.slice((S + H + P) * 6)) };
 }

@@ -48,10 +48,10 @@ export function run(text, A) {
   // "dodaj fotel i biurko": the second thing inherits the verb
   const parts = []; let carry = ''; for (const p of first) { const v = p.match(VERB.add) || p.match(VERB.del); const sub = v || carry ? p.split(/\s+i\s+/) : [p]; if (v) carry = v[0]; else if (Object.values(VERB).some(r => r.test(p))) carry = ''; let buf = ''; for (const q of sub) { const own = Object.values(VERB).some(r => r.test(q)), n = nouns(q)[0]; if (!n && buf) { parts[parts.length - 1] += ' i ' + q; continue; } const change = n && (colour(q) || /\d/.test(q)) && (VERB.del.test(carry) || !buf && A.items().some(i => i.t === n.type)); parts.push(own || !carry || !n || change ? q : carry + ' ' + q); buf = q; } }
   parts.length = Math.min(parts.length, 12);
-  const say = []; let chips = [], ctx = { last: null, prev: A.items().find(i => memo && i.id === memo.id && i.t === memo.t) };
-  for (const p of parts) { const r = one(p, A, ctx); if (r) { say.push(r.say || r); if (r.chips) chips = r.chips; } }
+  const say = []; let chips = [], ok = parts.length > 0, ctx = { last: null, prev: A.items().find(i => memo && i.id === memo.id && i.t === memo.t) };
+  for (const p of parts) { const r = one(p, A, ctx); if (r) { say.push(r.say || r); if (r.chips) { chips = r.chips; ok = false; } if (/^(W projekcie nie ma|Nie ma tam|Ten element)|Nie zmieści/.test(r.say || r)) ok = false; } }
   memo = ctx.last && { id: ctx.last.id, t: ctx.last.t };
-  return { say: say.join(' ') || 'Napisz, co zmienić. ' + NOTE, chips };
+  return { ok, say: say.join(' ') || 'Napisz, co zmienić. ' + NOTE, chips };
 }
 function one(t, A, ctx) {
   const R = A.room(), nm = i => A.CAT[i.t].n, ns = nouns(t), has = r => r.test(t), num = t.match(new RegExp(N)), cm = v => Math.round(v * 10) / 10 + ' cm';
