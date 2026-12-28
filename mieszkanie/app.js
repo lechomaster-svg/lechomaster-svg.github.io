@@ -1,0 +1,185 @@
+// Mieszkanie 3D v1.0 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Author: Marcin Lechowicz
+import { Engine } from './engine.js';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js';
+const VERSION = 'v1.0 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
+const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- starting designs (room sizes taken from the floor plan) ---------- */
+let uid = 1;
+const mk = (t, x, z, r = 0, o = {}) => { const c = CAT[t]; return { id: uid++, t, x, z, r, w: c.w, d: c.d, h: c.h, y: c.y || 0, c: c.c, ...(c.set !== undefined ? { set: c.set } : {}), ...(c.art ? { art: 1 } : {}), ...o }; };
+const NAMES = ['Teraz', 'Odświeżenie', 'Zabudowa', 'Lekko'];
+function preset(v) {
+  uid = 1; const W = 366, D = 315, H = 260, X = W - 60, b = v === 2 ? 3 : 0, wide = v > 1, bx = wide ? 153 : 143, n1 = wide ? 41.5 : 31.5, n2 = wide ? 264.5 : 254.5, bar = wide ? 1 : 0, F = ['#dbd9d6', '#dbd9d6', '#b8a68f', '#e4dbcd'][v], L = [];
+  const room = { W, D, H, wall: ['#dcd9d4', '#e2ddd8', '#e2dace', '#ece6dc'][v], accent: ['#dcd9d4', '#8a7480', '#b7a58e', '#c29c86'][v], floor: '#ffffff', curtain: [null, '#ad99a7', '#cbbdab', '#ece4d9'][v], lamp: v === 3 ? 'paper' : 'globe', door: v ? 90 : 68 };
+  L.push(mk('bed', bx, b + (v === 3 ? 102.5 : 106), 0, { set: v, c: v === 3 ? '#cdbca7' : '#1c2a5c', d: v === 3 ? 205 : 212, h: v === 3 ? 98 : 106 }));
+  for (const x of [n1, n2]) L.push(wide ? mk('nightfloat', x, b + 18, 0, { c: v === 2 ? '#c9a67c' : F }) : mk('nightstand', x, 20));
+  if (v < 3) L.push(mk('upper', X / 2, 19, 0, { w: X, c: F, bar }));
+  L.push(v === 3 ? mk('wardrobe', W - 30, 20, -90, { w: 40, h: 258, c: F, bar }) : mk('bookcase', W - 30, 20, -90, { w: 40, d: 60, h: 194.8, c: F }));
+  L.push(mk('wardrobe', W - 30, 130, -90, { w: 180, h: 258, c: F, bar }));
+  if (v < 3) L.push(mk('dresser', 165, D - (v === 2 ? 17.5 : 25), 180, { d: v === 2 ? 35 : 50, bar, top: v === 2 ? 1 : 0 })); else L.push(mk('console', 165, D - 12.5, 180, { w: 160, c: F }));
+  if (v === 0) L.push(mk('board', 42, D - 24, 165), mk('vacuum', W - 13, 233, -90), mk('tablelamp', n2, 20), mk('picture', 1.3, 30, 90, { w: 30, h: 32, y: 158, c: '#5c4230', art: 0 }), mk('picture', 1.3, 41, 90, { w: 21, h: 36, y: 114, c: '#26262a', art: 0 }), mk('picture', 1.3, 22, 90, { w: 13, h: 20, y: 124, c: '#5c4230', art: 0 }));
+  if (v === 1) L.push(mk('drape', 35, D - 24, 180, { c: '#ad99a7' }));
+  if (wide) L.push(mk('wardrobe', 32, D - 25, 180, { w: 60, d: 50, h: 258, c: F, bar }));
+  if (v === 2) L.push(mk('panel', X / 2, 1.5, 0, { w: X }));
+  if (v) { for (const x of [n1, n2]) L.push(mk('sconce', x, b + 10, 0, { y: v === 3 ? 130 : 122, bar: v === 3 ? 1 : 0 })); if (v < 3) L.push(mk('led', X / 2, b + 2, 0, { w: X - 10 })); }
+  if (v !== 2) { const o = v === 3 ? { h: 80, w: 58, c: '#c9a67c' } : {}; L.push(mk('picture', bx - (v === 3 ? 34 : 40), 1.3, 0, { ...o, art: 1 }), mk('picture', bx + (v === 3 ? 34 : 40), 1.3, 0, { ...o, art: 2 })); }
+  L.push(mk('projector', bx, b + 11, 0, { w: 29, y: [146, 146, 134, 206][v], c: wide ? '#c9a67c' : '#efedea' }));
+  L.push(mk('plant', n1 - 6, b + 19, 0, { y: wide ? 62 : 70, h: 44, w: 26, d: 26 }));
+  return { name: NAMES[v], room, items: L };
+}
+/* ---------- state, history, storage ---------- */
+let S = { cur: 0, list: [0, 1, 2, 3].map(preset) }, sel = null, night = false, tab = null, hist = [], fut = [], dims = false, view = 'all';
+const num = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
+function clean(p) { // validate anything that comes from storage, a file or a link
+  if (!p || !p.room || !Array.isArray(p.items)) return null; const r = p.room, q = preset(1).room;
+  return { name: String(p.name || 'Projekt').slice(0, 40), room: { W: num(r.W, 300, 600, 366), D: num(r.D, 250, 600, 315), H: num(r.H, 220, 350, 260), wall: hex(r.wall, q.wall), accent: hex(r.accent, q.accent), floor: hex(r.floor, q.floor), curtain: r.curtain ? hex(r.curtain, null) : null, lamp: r.lamp === 'paper' ? 'paper' : 'globe', door: num(r.door, 0, 90, 90) },
+    items: p.items.filter(i => i && CAT[i.t]).slice(0, 80).map((i, n) => { const c = CAT[i.t]; return { id: n + 1, t: i.t, x: num(i.x, 0, 600, 100), z: num(i.z, 0, 600, 100), r: num(i.r, -360, 360, 0), w: num(i.w, 5, 500, c.w), d: num(i.d, 1, 300, c.d), h: num(i.h, 1, 300, c.h), y: num(i.y, 0, 300, 0), c: hex(i.c, c.c), ...(c.set !== undefined ? { set: num(i.set, 0, 3, 1) | 0 } : {}), ...(c.art ? { art: num(i.art, 0, 2, 0) | 0 } : {}), bar: i.bar ? 1 : 0, top: i.top ? 1 : 0 }; }) };
+}
+try { const o = JSON.parse(localStorage.getItem(KEY)); const l = o && o.list.map(clean).filter(Boolean); if (l && l.length) S = { cur: num(o.cur, 0, l.length - 1, 0), list: l }; } catch (e) { /* first visit or storage blocked */ }
+const P = () => S.list[S.cur], find = id => P().items.find(i => i.id === id);
+let storageOk = true;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; } catch (e) { if (storageOk) toast('Przeglądarka nie pozwala zapisać projektu. Użyj „Kopiuj projekt”.'); storageOk = false; } }
+const snap = () => JSON.stringify(P()); let before = null;
+function commit(prev) { if (prev && prev !== snap()) { hist.push([S.cur, prev]); if (hist.length > 60) hist.shift(); fut = []; } save(); refresh(); }
+function step(from, to) { const e = from.pop(); if (!e) return; S.cur = e[0]; to.push([S.cur, snap()]); S.list[S.cur] = JSON.parse(e[1]); sel = null; save(); rebuild(); }
+
+/* ---------- geometry rules ---------- */
+let E;
+const solid = i => !CAT[i.t].flat, corners = i => { const a = i.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), w = i.w / 2, d = i.d / 2; return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => [i.x + x * c + z * s, i.z - x * s + z * c]); };
+function hit(A, B, tol = 1.5) { // separating axis test on footprints
+  for (const [p, q] of [[A, B], [B, A]]) for (let i = 0; i < 2; i++) { let nx = p[i + 1][1] - p[i][1], nz = p[i][0] - p[i + 1][0]; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l; const f = s => { const v = s.map(c => c[0] * nx + c[1] * nz); return [Math.min(...v), Math.max(...v)]; }, a = f(p), b = f(q); if (a[1] - tol <= b[0] || b[1] - tol <= a[0]) return false; }
+  return true;
+}
+const vert = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+function problems() {
+  const L = P().items, R = P().room, bad = new Set(), msg = [], nm = i => CAT[i.t].n, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
+  for (let a = 0; a < L.length; a++) { const i = L[a]; if (!solid(i)) continue;
+    for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && hit(zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
+    if (vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
+    if (i.y + i.h > 95 && i.y < 220 && hit(zc[a], [[0, (R.D - 150) / 2], [12, (R.D - 150) / 2], [12, (R.D + 150) / 2], [0, (R.D + 150) / 2]], 3)) { bad.add(i); msg.push(`${nm(i)} zasłania okno`); }
+    if (i.y + i.h > R.H + .5) { bad.add(i); msg.push(`${nm(i)} nie mieści się pod sufitem`); }
+  }
+  return { bad: [...bad], msg };
+}
+function place(i, x, z, drag) { // clamp to the room, snap to walls and neighbours
+  const R = P().room, c = CAT[i.t];
+  if (c.wall) { if (drag !== 'wall') { const d = [[z, 0], [R.W - x, -90], [R.D - z, 180], [x, 90]].sort((a, b) => a[0] - b[0])[0]; i.r = d[1]; } const h = i.d / 2, off = c.wall && i.t !== 'panel' ? behind(i) : 0; const [ex, ez] = E.ext(i); x = Math.max(ex, Math.min(R.W - ex, x)); z = Math.max(ez, Math.min(R.D - ez, z)); if (i.r === 0) z = h + off; if (i.r === 180) z = R.D - h - off; if (i.r === 90) x = h + off; if (i.r === -90) x = R.W - h - off; i.x = x; i.z = z; return; }
+  const [ex, ez] = E.ext(i), sn = (v, e, max, ax) => { const g = drag ? 7 : 0; let best = g, out = v; const t = (p) => { const q = Math.abs(p - v); if (q < best) { best = q; out = p; } }; t(e); t(max - e); if (g && !c.flat && !c.top) for (const j of P().items) if (j !== i && solid(j) && vert(i, j)) { const f = E.ext(j), o = ax ? [i.x, ex, j.x, f[0], j.z, f[1]] : [i.z, ez, j.z, f[1], j.x, f[0]]; if (Math.abs(o[0] - o[2]) < o[1] + o[3] + 8) { t(o[4] - o[5] - e - .2); t(o[4] + o[5] + e + .2); } } return Math.max(e, Math.min(max - e, out)); };
+  i.x = sn(x, Math.min(ex, R.W / 2), R.W, 0); i.z = sn(z, Math.min(ez, R.D / 2), R.D, 1);
+}
+const behind = i => { const p = P().items.find(j => j.t === 'panel' && j !== i && j.r === i.r); return p && i.y < p.y + p.h ? 3 : 0; };
+const riders = i => i.y > 0 && !CAT[i.t].top ? [] : P().items.filter(j => j !== i && !CAT[j.t].wall && j.y > 0 && Math.abs(j.y - i.y - i.h) < 6 && hit(corners(i), corners(j), 0));
+const surface = i => { let y = 0; for (const j of P().items) if (j !== i && !CAT[j.t].top && j.t !== 'plant' && !CAT[j.t].flat && j.y + j.h < 130 && j.t !== 'bed' && hit(corners(i), corners(j), Math.min(i.w, i.d) / 2)) y = Math.max(y, j.y + j.h); return y; };
+const canSit = i => CAT[i.t].top || (i.t === 'plant' && i.h < 70);
+
+/* ---------- UI ---------- */
+let tt; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3200); }
+const VIEWS = [['all', 'Całość'], ['top', 'Z góry'], ['door', 'Od drzwi'], ['bed', 'Z łóżka'], ['win', 'Od okna']];
+function refresh() {
+  const p = problems(), i = sel && find(sel), w = $('warn'), R = P().room;
+  const shown = i ? p.msg.filter(m => m.toLowerCase().includes(CAT[i.t].n.toLowerCase())) : p.msg; w.hidden = !shown.length; w.textContent = shown.length ? shown[0] + (shown.length > 1 ? ` (+${shown.length - 1})` : '') : '';
+  const D = []; if (i) { const [ex, ez] = E.ext(i), y = Math.max(2, i.y + 1), r = v => Math.round(v) + ' cm'; if (!(CAT[i.t].wall && Math.abs(i.r) === 90)) { D.push([0, y, i.z, i.x - ex, y, i.z, r(i.x - ex)], [i.x + ex, y, i.z, R.W, y, i.z, r(R.W - i.x - ex)]); } if (!(CAT[i.t].wall && i.r % 180 === 0)) { D.push([i.x, y, 0, i.x, y, i.z - ez, r(i.z - ez)], [i.x, y, i.z + ez, i.x, y, R.D, r(R.D - i.z - ez)]); } }
+  if (dims && !i) { const b = P().items.find(j => j.t === 'bed'); if (b) { const [ex, ez] = E.ext(b), near = (ax) => { let m = ax ? R.D : R.W; for (const j of P().items) if (j !== b && solid(j) && j.y < 60 && !CAT[j.t].top) { const f = E.ext(j); if (ax ? Math.abs(j.x - b.x) < ex + f[0] - 5 && j.z > b.z : Math.abs(j.z - b.z) < ez * .6 + f[1] && j.x > b.x && j.z + f[1] > b.z) m = Math.min(m, ax ? j.z - f[1] : j.x - f[0]); } return m; }, zz = near(1), xx = near(0), r = v => Math.round(v) + ' cm'; if (zz - b.z - ez > 3) D.push([b.x, 66, b.z + ez, b.x, 66, zz, r(zz - b.z - ez)]); if (xx - b.x - ex > 3) D.push([b.x + ex, 66, b.z + 20, xx, 66, b.z + 20, r(xx - b.x - ex)]); D.push([0, 66, b.z + 20, b.x - ex, 66, b.z + 20, r(b.x - ex)]); } }
+  E.overlay(i, p.bad.filter(j => i || !(S.cur === 0 && j.t === 'vacuum')), D, dims);
+  $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('night').setAttribute('aria-pressed', night);
+  $('design').innerHTML = S.list.map((d, n) => `<option value="${n}"${n === S.cur ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  $('views').innerHTML = VIEWS.map(v => `<button data-v="${v[0]}" aria-pressed="${view === v[0]}">${v[1]}</button>`).join('') + `<button id="dm" aria-pressed="${dims}">Wymiary</button>`;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', !sel && tab === b.dataset.p));
+}
+const sw = (list, cur, key) => `<div class="row">${list.map(c => `<button class="sw" data-k="${key}" data-c="${c}" style="background:${c}" aria-label="Kolor ${c}" aria-pressed="${c === cur}"></button>`).join('')}<input type="color" data-k="${key}" value="${cur || '#ffffff'}" aria-label="Własny kolor"></div>`;
+const nf = (id, l, v, a, b) => `<label>${l}<input type="number" inputmode="decimal" id="${id}" min="${a}" max="${b}" value="${Math.round(v * 10) / 10}"></label>`;
+function panel() {
+  const p = $('panel'), i = sel && find(sel); p.hidden = !(i || tab); p.classList.toggle('low', !!i); if (p.hidden) return;
+  const head = t => `<div class="top"><h2>${t}</h2><button data-a="close">Gotowe</button></div>`;
+  if (i) { const c = CAT[i.t], [ex, ez] = E.ext(i);
+    p.innerHTML = head(c.n) + `<div class="row">${c.wall ? '' : '<button data-a="rot">Obróć 90°</button><button data-a="rot15" aria-label="Obróć o 15 stopni">15°</button>'}<button data-a="dup">Powiel</button><button data-a="del">Usuń</button></div>
+    <div class="f">${nf('w', 'Szerokość, cm', i.w, 10, 500)}${nf('d', 'Głębokość, cm', i.d, 1, 300)}${nf('h', 'Wysokość, cm', i.h, 1, 300)}${nf('px', 'Od okna, cm', i.x - ex, 0, 600)}${nf('pz', 'Od ściany z łóżkiem', i.z - ez, 0, 600)}${c.wall || canSit(i) ? nf('y', 'Nad podłogą, cm', i.y, 0, 300) : ''}</div>
+    ${['led', 'tv'].includes(i.t) ? '' : '<h3>Kolor</h3>' + sw(COLORS, i.c, 'c')}
+    ${i.t === 'bed' ? '<h3>Pościel</h3><div class="row">' + ['Szara', 'Śliwkowa', 'Granatowa', 'Gliniana'].map((n, k) => `<button data-set="${k}" aria-pressed="${i.set === k}">${n}</button>`).join('') + '</div>' : ''}
+    ${i.t === 'picture' ? '<h3>Motyw</h3><div class="row">' + ['Gładki', 'Fioletowy', 'Różowy'].map((n, k) => `<button data-art="${k}" aria-pressed="${i.art === k}">${n}</button>`).join('') + '</div>' : ''}
+    ${['wardrobe', 'upper', 'dresser', 'nightstand'].includes(i.t) ? `<h3>Uchwyty</h3><div class="row"><button data-bar="0" aria-pressed="${!i.bar}">Czarne gałki</button><button data-bar="1" aria-pressed="${!!i.bar}">Mosiężne listwy</button></div>` : ''}`; }
+  else if (tab === 'add') { const g = {}; for (const t in CAT) (g[CAT[t].g] ||= []).push(t); p.innerHTML = head('Dodaj mebel') + Object.entries(g).map(([n, l]) => `<h3>${n}</h3><div class="cat">${l.map(t => `<button data-t="${t}">${CAT[t].n}<small>${CAT[t].w} × ${CAT[t].d} × ${CAT[t].h} cm</small></button>`).join('')}</div>`).join(''); }
+  else if (tab === 'room') { const r = P().room; p.innerHTML = head('Pokój') + `<div class="f">${nf('rW', 'Okno – szafa, cm', r.W, 300, 600)}${nf('rD', 'Łóżko – komoda, cm', r.D, 250, 600)}${nf('rH', 'Wysokość, cm', r.H, 220, 350)}</div>
+    <h3>Ściana za łóżkiem</h3>${sw(['#dcd9d4', '#8a7480', '#c29c86', '#b7a58e', '#94a08c', '#5f6f86', '#e9e3da'], r.accent, 'accent')}<h3>Pozostałe ściany</h3>${sw(['#dcd9d4', '#f1eeea', '#e2dace', '#ece6dc', '#d5dade', '#d9dfd3'], r.wall, 'wall')}<h3>Podłoga</h3>${sw(['#ffffff', '#ffe2bd', '#c9a58a', '#8c7466', '#dfe0e2'], r.floor, 'floor')}
+    <h3>Zasłony</h3>${sw(['#ad99a7', '#cbbdab', '#ece4d9', '#46506e', '#8f9a86'], r.curtain, 'curtain')}<div class="row" style="margin-top:8px"><button data-a="nocur" aria-pressed="${!r.curtain}">Bez zasłon</button></div>
+    <h3>Lampa sufitowa i drzwi</h3><div class="row"><button data-lamp="globe" aria-pressed="${r.lamp !== 'paper'}">Kula</button><button data-lamp="paper" aria-pressed="${r.lamp === 'paper'}">Papierowa</button><button data-a="door" aria-pressed="${r.door > 0}">Drzwi otwarte</button></div>`; }
+  else p.innerHTML = head('Projekt') + `<label>Nazwa<input type="text" id="nm" maxlength="40" value="${esc(P().name)}"></label><div class="row" style="margin-top:10px"><button data-a="copy">Utwórz kopię</button><button data-a="link">Kopiuj link</button><button data-a="img">Zapisz obraz</button><button data-a="reset">${S.cur < 4 ? 'Przywróć początkowy' : 'Usuń projekt'}</button></div>
+    <p class="n">Zmiany zapisują się same, tylko w tej przeglądarce. Żeby otworzyć projekt na innym telefonie lub komputerze, użyj „Kopiuj link”.</p><p class="n">Mieszkanie 3D ${VERSION}<br>Autor: ${AUTHOR}</p>`;
+}
+function select(id, keep) { sel = id; if (id) tab = null; if (!keep) panel(); refresh(); }
+function rebuild() { E.clear(); E.setRoom(P().room, night); for (const i of P().items) E.setItem(i); if (sel && !find(sel)) sel = null; panel(); refresh(); }
+function change(f, geo = true) { const b = snap(), i = find(sel); f(i); if (geo) E.setItem(i); else E.move(i); commit(b); panel(); }
+
+$('design').onchange = e => { S.cur = +e.target.value; sel = null; save(); rebuild(); };
+$('undo').onclick = () => step(hist, fut); $('redo').onclick = () => step(fut, hist);
+$('night').onclick = () => { night = !night; rebuild(); };
+$('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'dm') { dims = !dims; if (dims) { sel = null; view = 'top'; E.go('top'); panel(); } } else { view = b.dataset.v; E.go(view); } refresh(); };
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = null; tab = tab === b.dataset.p ? null : b.dataset.p; panel(); $('panel').scrollTop = 0; refresh(); };
+const roomSet = f => { const b = snap(), o = { ...P().room }; f(P().room); const n = P().room; E.setRoom(n, night); for (const i of P().items) { const [ex, ez] = E.ext(i); if (n.D !== o.D && (Math.abs(i.r) === 180 || i.z + ez > o.D - 30 && i.z > o.D * .6)) i.z += n.D - o.D; if (n.W !== o.W && (i.r === -90 || i.x + ex > o.W - 30 && i.x > o.W * .6)) i.x += n.W - o.W; if (CAT[i.t].wall) place(i, i.x, i.z, 'wall'); else place(i, i.x, i.z); E.move(i); } E.relamp = true; commit(b); panel(); };
+let resetArm = 0;
+$('panel').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, i = sel && find(sel);
+  if (d.t) { const c = CAT[d.t], L = P().items, R = P().room; uid = Math.max(0, ...L.map(j => j.id)) + 1; const prev = snap(), n = mk(d.t, R.W / 2, R.D / 2); L.push(n); const ok = spot(n) !== false; E.setItem(n); commit(prev); select(n.id); $('panel').scrollTop = 0; toast(!ok ? 'Brak wolnego miejsca. Przesuń lub usuń inny mebel.' : c.wall ? 'Przeciągnij wzdłuż ściany' : 'Przeciągnij mebel palcem'); return; }
+  if (d.set) return change(j => j.set = +d.set); if (d.art) return change(j => j.art = +d.art); if (d.bar) return change(j => j.bar = +d.bar);
+  if (d.lamp) return roomSet(r => r.lamp = d.lamp);
+  if (d.c) return i ? change(j => j.c = d.c) : roomSet(r => r[d.k] = d.c);
+  switch (d.a) {
+    case 'close': sel = tab = null; panel(); refresh(); break;
+    case 'rot': case 'rot15': change(j => { const a = d.a === 'rot' ? 90 : 15; j.r = ((j.r + a + 180) % 360 + 360) % 360 - 180; if (j.r === -180) j.r = 180; place(j, j.x, j.z); }, false); break;
+    case 'dup': { const prev = snap(), n = { ...clone(i), id: Math.max(...P().items.map(j => j.id)) + 1 }; P().items.push(n); spot(n); E.setItem(n); commit(prev); select(n.id); break; }
+    case 'del': { const prev = snap(); P().items = P().items.filter(j => j !== i); E.drop(i.id); sel = null; commit(prev); panel(); toast('Usunięto. Możesz cofnąć strzałką.'); break; }
+    case 'nocur': roomSet(r => r.curtain = r.curtain ? null : '#cbbdab'); break;
+    case 'door': roomSet(r => r.door = r.door ? 0 : 90); break;
+    case 'copy': { const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); panel(); refresh(); toast('Kopia gotowa. Zmieniasz teraz kopię.'); break; }
+    case 'link': { const u = location.origin + location.pathname + '#p=' + btoa(unescape(encodeURIComponent(JSON.stringify(P())))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); try { await navigator.clipboard.writeText(u); toast('Link skopiowany'); } catch (x) { prompt('Skopiuj link:', u); } break; }
+    case 'img': image(); break;
+    case 'reset': if (Date.now() - resetArm > 4000) { resetArm = Date.now(); b.textContent = 'Na pewno? Naciśnij ponownie'; break; } resetArm = 0; if (S.cur < 4) { const prev = snap(); S.list[S.cur] = preset(S.cur); commit(prev); } else { S.list.splice(S.cur, 1); S.cur = 0; hist = []; fut = []; save(); } rebuild(); break;
+  }
+};
+function spot(n) { // first free place on the floor or on a wall
+  const R = P().room, c = CAT[n.t], free = () => !P().items.some(j => j !== n && solid(j) && vert(n, j) && hit(corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
+  if (c.top) { const b = P().items.find(j => /night|dresser|console|desk/.test(j.t) && !P().items.some(k => k !== n && k !== j && Math.abs(k.y - j.y - j.h) < 3 && hit(corners(j), corners(k)))); if (b) { n.x = b.x; n.z = b.z; n.y = b.y + b.h; return; } n.y = 0; }
+  if (c.flat) return place(n, x0, z0);
+  if (c.wall) { for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2; u += 10) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); if (free() && !(r === 90 && n.y + n.h > 85)) return; } n.r = 180; return place(n, 100, R.D, 'wall'); }
+  for (let z = R.D; z >= 0; z -= 10) for (let x = 0; x <= R.W; x += 10) for (const r of [180, 90, 0, -90]) { n.r = r; place(n, x, z); if (free()) return; }
+  n.r = 0; place(n, x0, z0); return false;
+}
+$('panel').onchange = e => {
+  const t = e.target, v = parseFloat(String(t.value).replace(',', '.')), i = sel && find(sel);
+  if (t.type === 'color') return i ? change(j => j.c = t.value) : roomSet(r => r[t.dataset.k] = t.value);
+  if (t.id === 'nm') { P().name = t.value.trim().slice(0, 40) || 'Projekt'; save(); return refresh(); }
+  if (!(v >= +t.min && v <= +t.max)) { toast(`Wpisz wartość od ${t.min} do ${t.max} cm`); return panel(); }
+  if (t.id[0] === 'r' && t.id.length === 2) return roomSet(r => r[t.id[1]] = v);
+  if (!i) return; const [ex, ez] = E.ext(i);
+  if (t.id === 'px') change(j => { const w = CAT[j.t].wall; place(j, v + ex, j.z, w ? 'wall' : 0); }, false); else if (t.id === 'pz') change(j => place(j, j.x, v + ez, CAT[j.t].wall ? 'wall' : 0), false); else if (t.id === 'y') change(j => j.y = v, false);
+  else change(j => { const back = j.d; j[t.id] = v; if (t.id === 'd') { const a = j.r * Math.PI / 180, q = (v - back) / 2; j.x += Math.sin(a) * q; j.z += Math.cos(a) * q; } place(j, j.x, j.z, CAT[j.t].wall ? 'wall' : 0); });
+};
+function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
+
+/* ---------- touch and mouse on the model ---------- */
+function pointers(cv) {
+  let down = null, pts = new Set();
+  cv.addEventListener('pointerdown', e => {
+    pts.add(e.pointerId); if (pts.size > 1) { if (down && down.moved) finish(); down = null; E.O.enabled = true; return; }
+    const id = E.pick(e, sel); down = { id, x: e.clientX, y: e.clientY, drag: id && id === sel };
+    if (down.drag) { E.O.enabled = false; E.busy = true; const i = find(id), wall = CAT[i.t].wall; down.wall = wall && E.O.getPolarAngle() > .5; const p = down.wall ? E.onWall(e, i) : E.onPlane(e, i.y + (wall ? 0 : 0)); if (p) down.off = down.wall ? [p[0] - i.x, p[1] - i.y, p[2] - i.z] : [p[0] - i.x, p[1] - i.z]; else down.drag = false; before = snap(); down.ride = riders(i).map(j => [j, j.x - i.x, j.z - i.z]); }
+  }, true);
+  cv.addEventListener('pointermove', e => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !down.moved) return; down.moved = true; if (!down.drag) return; const i = find(sel); if (!i) return;
+    if (down.wall) { const p = E.onWall(e, i); if (!p) return; place(i, p[0] - down.off[0], p[2] - down.off[2], 'wall'); if (i.t !== 'panel') { let y = p[1] - down.off[1]; i.y = Math.max(0, Math.min(P().room.H - i.h, Math.round(y))); } }
+    else { const p = E.onPlane(e, i.y); if (!p) return; place(i, p[0] - down.off[0], p[1] - down.off[1], 'drag'); if (canSit(i)) i.y = surface(i); for (const [j, a, b] of down.ride) { j.x = i.x + a; j.z = i.z + b; E.move(j); } }
+    i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); refresh();
+  });
+  const finish = () => { E.O.enabled = true; E.busy = false; if (down && down.drag && down.moved) { E.env = true; E.relamp = true; E.dirty(); commit(before); panel(); } };
+  const up = e => { pts.delete(e.pointerId); if (!down) { E.O.enabled = true; E.busy = false; return; } if (!down.moved && e.type === 'pointerup') { if (down.id !== sel) select(down.id); if (!down.id && tab) { tab = null; panel(); refresh(); } } finish(); down = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+}
+addEventListener('keydown', e => { if (/INPUT|SELECT/.test(document.activeElement.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(fut, hist) : step(hist, fut); } const i = sel && find(sel); if (!i) return; if (e.key === 'Delete' || e.key === 'Backspace') $('panel').querySelector('[data-a=del]')?.click(); if (e.key === 'Escape') select(null); const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; change(j => place(j, j.x + m[0] * k, j.z + m[1] * k, CAT[j.t].wall ? 'wall' : 0), false); } });
+
+/* ---------- start ---------- */
+try {
+  const m = location.hash.match(/^#p=([\w-]+)$/); if (m) { try { const p = clean(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))); if (p) { p.name = (p.name + ' – z linku').slice(0, 40); S.list.push(p); S.cur = S.list.length - 1; save(); } } catch (x) { setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); } history.replaceState(null, '', location.pathname); }
+  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, P, select, get sel() { return sel; } };
+} catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }
