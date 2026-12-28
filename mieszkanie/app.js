@@ -1,8 +1,8 @@
-// Mieszkanie 3D v1.0 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.1 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
 import { Engine } from './engine.js';
 import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js';
-const VERSION = 'v1.0 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+const VERSION = 'v1.1 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
 
@@ -18,7 +18,7 @@ function preset(v) {
   if (v < 3) L.push(mk('upper', X / 2, 19, 0, { w: X, c: F, bar }));
   L.push(v === 3 ? mk('wardrobe', W - 30, 20, -90, { w: 40, h: 258, c: F, bar }) : mk('bookcase', W - 30, 20, -90, { w: 40, d: 60, h: 194.8, c: F }));
   L.push(mk('wardrobe', W - 30, 130, -90, { w: 180, h: 258, c: F, bar }));
-  if (v < 3) L.push(mk('dresser', 165, D - (v === 2 ? 17.5 : 25), 180, { d: v === 2 ? 35 : 50, bar, top: v === 2 ? 1 : 0 })); else L.push(mk('console', 165, D - 12.5, 180, { w: 160, c: F }));
+  if (v < 3) L.push(mk('dresser', 165, D - (v === 2 ? 17.5 : 25.5), 180, { w: v === 2 ? 160 : 162, d: v === 2 ? 35 : 51, bar, top: v === 2 ? 1 : 0 })); else L.push(mk('console', 165, D - 12.5, 180, { w: 160, c: F }));
   if (v === 0) L.push(mk('board', 42, D - 24, 165), mk('vacuum', W - 13, 233, -90), mk('tablelamp', n2, 20), mk('picture', 1.3, 30, 90, { w: 30, h: 32, y: 158, c: '#5c4230', art: 0 }), mk('picture', 1.3, 41, 90, { w: 21, h: 36, y: 114, c: '#26262a', art: 0 }), mk('picture', 1.3, 22, 90, { w: 13, h: 20, y: 124, c: '#5c4230', art: 0 }));
   if (v === 1) L.push(mk('drape', 35, D - 24, 180, { c: '#ad99a7' }));
   if (wide) L.push(mk('wardrobe', 32, D - 25, 180, { w: 60, d: 50, h: 258, c: F, bar }));
@@ -38,6 +38,8 @@ function clean(p) { // validate anything that comes from storage, a file or a li
     items: p.items.filter(i => i && CAT[i.t]).slice(0, 80).map((i, n) => { const c = CAT[i.t]; return { id: n + 1, t: i.t, x: num(i.x, 0, 600, 100), z: num(i.z, 0, 600, 100), r: num(i.r, -360, 360, 0), w: num(i.w, 5, 500, c.w), d: num(i.d, 1, 300, c.d), h: num(i.h, 1, 300, c.h), y: num(i.y, 0, 300, 0), c: hex(i.c, c.c), ...(c.set !== undefined ? { set: num(i.set, 0, 3, 1) | 0 } : {}), ...(c.art ? { art: num(i.art, 0, 2, 0) | 0 } : {}), bar: i.bar ? 1 : 0, top: i.top ? 1 : 0 }; }) };
 }
 try { const o = JSON.parse(localStorage.getItem(KEY)); const l = o && o.list.map(clean).filter(Boolean); if (l && l.length) S = { cur: num(o.cur, 0, l.length - 1, 0), list: l }; } catch (e) { /* first visit or storage blocked */ }
+// Measured sizes replace the old estimates in projects that are already saved in this browser
+for (const p of S.list) for (const i of p.items) if (i.t === 'dresser' && i.w === 160 && i.d === 50) { const a = i.r * Math.PI / 180; i.w = 162; i.d = 51; i.x += Math.sin(a) / 2; i.z += Math.cos(a) / 2; }
 const P = () => S.list[S.cur], find = id => P().items.find(i => i.id === id);
 let storageOk = true;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; } catch (e) { if (storageOk) toast('Przeglądarka nie pozwala zapisać projektu. Użyj „Kopiuj projekt”.'); storageOk = false; } }

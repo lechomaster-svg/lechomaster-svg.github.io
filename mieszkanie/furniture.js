@@ -207,7 +207,7 @@ export const CAT = {
   upper: { n: 'Szafki górne', g: 'Przechowywanie', w: 120, d: 38, h: 65, y: 195, c: '#dbd9d6', wall: 1, f(k, it) {
     const { w, d, h } = it, m = body(it.c); k.box(-w / 2, 0, -d / 2, w, h, d - 2, m, .15); k.box(-w / 2 + .3, .3, d / 2 - 2.4, w - .6, h - .6, .5, DARK(), 0); doors(k, -w / 2, 0, d / 2 - 1.8, w, h, Math.max(1, Math.round(w / 61)), m, style(it), 1);
   } },
-  dresser: { n: 'Komoda', g: 'Przechowywanie', w: 160, d: 50, h: 95, c: '#efedea', f(k, it) {
+  dresser: { n: 'Komoda', g: 'Przechowywanie', w: 162, d: 51, h: 95, c: '#efedea', f(k, it) {
     const { w, d, h } = it, m = body(it.c), x = -w / 2, z = -d / 2; for (const a of [x + 2, -x - 7]) for (const b of [z, -z - 6]) k.box(a, 0, b, 5, 14, 5, m);
     k.box(x + 2, 12, z, w - 4, h - 15, d - 3, m, .3); k.box(x + 4, 15, -z - 3.2, w - 8, h - 20, .5, DARK(), 0); k.box(x, h - 3, z, w, 3, d, it.top ? mat('wood', '#c9a67c') : m, .6); drawers(k, x + 4, 14, -z - 2.8, w - 8, h - 19, w > 100 ? 2 : 1, h > 60 ? 3 : 2, m, style(it));
   } },
