@@ -34,7 +34,7 @@ function prompt(text, p, cat, issues, sel, photo) {
 
 GEOMETRY (centimetres). x: 0 = window wall, ${W} = wall with the wardrobe. z: 0 = wall behind the bed, ${D} = opposite wall with the dresser and the door. Height ${r.H}. An item's x,z is the CENTRE of its footprint; y = height of its bottom above the floor.
 r = rotation, back of the item against a wall: 0 = back to the bed wall (z=0), 180 = back to the dresser wall (z=${D}), 90 = back to the window wall (x=0), -90 = back to the wardrobe wall (x=${W}). For r 0/180 the footprint is w along x and d along z; for r 90/-90 it is d along x and w along z. An item flush to a wall has its centre d/2 from it.
-Window: on x=0 from z=${(D - 150) / 2} to z=${(D + 150) / 2}, sill at 85, radiator below it (sticks out 13). Keep tall things away from it.
+Window: on x=0 from z=${(D - 150) / 2} to z=${(D + 150) / 2}, sill at 85, radiator below it (x 0-13, z ${D / 2 - 49} to ${D / 2 + 41}, height 14-75): furniture there must start at x 13 or more, also a bed with its headboard to this wall. Keep tall things away from it.
 Door: opens into x ${W - 93}..${W - 13}, z ${D - 82}..${D}. That area must stay empty.
 Leave about 60 cm for walking where possible (never under 45). Items must not overlap. If something does not fit, say so honestly and suggest what to remove; do not remove furniture unless the user asked for it or clearly agreed.
 A bed is the frame: mattress width + 6 and length + 16.

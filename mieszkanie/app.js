@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.15 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.16 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.15';
-import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.15';
-import { run } from './commands.js?v=1.15';
-import * as AI from './ai.js?v=1.15';
-const VERSION = 'v1.15 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.16';
+import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.16';
+import { run } from './commands.js?v=1.16';
+import * as AI from './ai.js?v=1.16';
+const VERSION = 'v1.16 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -79,9 +79,14 @@ const shape = i => {
 };
 const solids = i => { const a = i.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return shape(i).map(([x, z, w, d, y, t]) => ({ y: (i.y || 0) + y, h: t - y, k: corners({ x: i.x + x * c + z * s, z: i.z - x * s + z * c, w, d, r: i.r }) })); };
 const touch = (i, j) => { const B = solids(j); return solids(i).some(a => B.some(b => vert(a, b) && hit(a.k, b.k))); };
+// The radiator (with its valve) is part of the room, but furniture must not stand in it
+const RAD = () => ({ x: 6.5, z: P().room.D / 2 - 4, w: 13, d: 90, r: 0, y: 14, h: 61 });
+const heat = i => { if (!solid(i) || i.t === 'drape') return false; const q = RAD(), k = corners(q); return vert(i, q) && hit(corners(i), k, .5) && solids(i).some(a => vert(a, q) && hit(a.k, k, .5)); };
+const besideRad = (i, z, ez) => { const q = RAD(); return solid(i) && i.t !== 'drape' && vert(i, q) && Math.abs(z - q.z) < q.d / 2 + ez - .5; };
+function offRad(i) { if (CAT[i.t].wall || !heat(i)) return; const x = 13.2 + E.ext(i)[0], R = riders(i), d = x - i.x; if (d <= 0) return; i.x += d; for (const j of R) j.x += d; }
 // A chair let go slightly too deep, or on a desk leg, slides to the nearest place where it fits
 function settle(i) {
-  const R = P().room, L = P().items.filter(j => j !== i && solid(j)), x0 = i.x, z0 = i.z, bad = () => { const k = corners(i); return L.some(j => vert(i, j) && clash(i, j, k, corners(j))); }; if (!isSeat(i) || !bad() || !L.some(j => /desk|custom/.test(j.t) && hit(corners(i), corners(j)))) return;
+  const R = P().room, L = P().items.filter(j => j !== i && solid(j)), x0 = i.x, z0 = i.z, bad = () => { const k = corners(i); return heat(i) || L.some(j => vert(i, j) && clash(i, j, k, corners(j))); }; if (!isSeat(i) || !bad() || !L.some(j => /desk|custom/.test(j.t) && hit(corners(i), corners(j)))) return;
   const [ex, ez] = E.ext(i), C = []; for (let a = -40; a <= 40; a += 2) for (let b = -40; b <= 40; b += 2) { const l = Math.hypot(a, b); if (l <= 40) C.push([l, a, b]); } C.sort((p, q) => p[0] - q[0]);
   for (const [, a, b] of C) { i.x = x0 + a; i.z = z0 + b; if (i.x - ex < -.5 || i.z - ez < -.5 || i.x + ex > R.W + .5 || i.z + ez > R.D + .5 || bad()) continue; E.move(i); return; } i.x = x0; i.z = z0;
 }
@@ -95,6 +100,7 @@ function problems() {
     for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && clash(i, j, zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
     if (i.t !== 'vacuum' && vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
     if (!isSeat(i) && i.y + i.h > 95 && i.y < 220 && hit(zc[a], [[0, (R.D - 150) / 2], [12, (R.D - 150) / 2], [12, (R.D + 150) / 2], [0, (R.D + 150) / 2]], 3)) { bad.add(i); msg.push(`${nm(i)} zasłania okno`); }
+    if (heat(i)) { bad.add(i); msg.push(`${nm(i)} wchodzi w kaloryfer`); }
     if (i.y + i.h > R.H + .5) { bad.add(i); msg.push(`${nm(i)} nie mieści się pod sufitem`); }
   }
   return { bad: [...bad], msg };
@@ -104,6 +110,7 @@ function place(i, x, z, drag) { // clamp to the room, snap to walls and neighbou
   if (c.wall) { if (drag !== 'wall') { const d = [[z, 0], [R.W - x, -90], [R.D - z, 180], [x, 90]].sort((a, b) => a[0] - b[0])[0]; i.r = d[1]; } const h = i.d / 2, off = c.wall && i.t !== 'panel' ? behind(i) : 0; const [ex, ez] = E.ext(i); x = Math.max(ex, Math.min(R.W - ex, x)); z = Math.max(ez, Math.min(R.D - ez, z)); if (i.r === 0) z = h + off; if (i.r === 180) z = R.D - h - off; if (i.r === 90) x = h + off; if (i.r === -90) x = R.W - h - off; i.x = x; i.z = z; return; }
   const [ex, ez] = E.ext(i), sn = (v, e, max, ax) => { const g = drag ? 7 : 0; let best = g, out = v; const t = (p) => { const q = Math.abs(p - v); if (q < best) { best = q; out = p; } }; t(e); t(max - e); if (g && !c.flat && !isTop(i)) for (const j of P().items) if (j !== i && solid(j) && vert(i, j)) { const f = E.ext(j), o = ax ? [i.x, ex, j.x, f[0], j.z, f[1]] : [i.z, ez, j.z, f[1], j.x, f[0]]; if (Math.abs(o[0] - o[2]) < o[1] + o[3] + 8) { t(o[4] - o[5] - e - .2); t(o[4] + o[5] + e + .2); } } return Math.max(e, Math.min(max - e, out)); };
   i.x = sn(x, Math.min(ex, R.W / 2), R.W, 0); i.z = sn(z, Math.min(ez, R.D / 2), R.D, 1);
+  if (besideRad(i, i.z, ez) && i.x < 13.2 + ex) i.x = Math.min(R.W - ex, 13.2 + ex);
 }
 const behind = i => { const p = P().items.find(j => j.t === 'panel' && j !== i && j.r === i.r); return p && i.y < p.y + p.h ? 3 : 0; };
 const riders = i => i.y > 0 && !isTop(i) ? [] : P().items.filter(j => j !== i && !CAT[j.t].wall && j.y > 0 && Math.abs(j.y - i.y - i.h) < 6 && hit(corners(i), corners(j), 0));
@@ -184,7 +191,7 @@ $('panel').onclick = async e => {
   }
 };
 function spot(n) { // first free place on the floor or on a wall
-  const R = P().room, c = CAT[n.t], free = () => !P().items.some(j => j !== n && solid(j) && vert(n, j) && clash(n, j, corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
+  const R = P().room, c = CAT[n.t], free = () => !heat(n) && !P().items.some(j => j !== n && solid(j) && vert(n, j) && clash(n, j, corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
   if (isTop(n)) { const b = [...P().items].sort((a, b) => /laptop|monitor|custom/.test(n.t) ? (b.t === 'desk') - (a.t === 'desk') : 0).find(j => /night|dresser|console|desk/.test(j.t) && !P().items.some(k => k !== n && k !== j && Math.abs(k.y - j.y - j.h) < 3 && hit(corners(j), corners(k)))); if (b) { return onto(n, b); } n.y = 0; }
   if (c.flat) return place(n, x0, z0);
   if (c.wall) { for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2; u += 10) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); if (free() && !(r === 90 && n.y + n.h > 85)) return; } n.r = 180; return place(n, 100, R.D, 'wall'); }
@@ -206,7 +213,7 @@ $('panel').onchange = e => {
 function seek(n, cost) { // best free place for an item; cost(item) is lower where it should stand
   const R = P().room, c = CAT[n.t], keep = [n.x, n.z, n.r, n.y], door = [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], L = P().items.filter(j => j !== n && solid(j) && !riders(n).includes(j)).map(j => [j, corners(j)]); let best = null, bc = 1e9;
   if (isTop(n) && !cost) return spot(n) !== false; const lift = canSit(n) && n.y > 0; if (lift) n.y = 0;
-  const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (n.t === 'desk' && !legroom(n, L)) { s += 80; if (s >= bc) return; } if (!c.flat && (L.some(([j, q]) => vert(n, j) && clash(n, j, k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
+  const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (n.t === 'desk' && !legroom(n, L)) { s += 80; if (s >= bc) return; } if (!c.flat && (heat(n) || L.some(([j, q]) => vert(n, j) && clash(n, j, k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
   if (c.flat) { n.r = 0; for (let z = 0; z <= R.D; z += 10) for (let x = 0; x <= R.W; x += 10) { place(n, x, z); if (!cost) { place(n, R.W / 2, R.D / 2); best = [n.x, n.z, 0]; break; } test(); } }
   else if (c.wall) for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2 + .1; u += 5) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); test(); }
   else for (let z = 0; z <= R.D + 9; z += 10) for (let x = 0; x <= R.W + 9; x += 10) for (const r of [180, 90, 0, -90]) { n.r = r; place(n, x, z); test(); }
@@ -263,6 +270,7 @@ function apply(ops) { // carry out checked operations as one undoable step
   const ids = p.items.filter(i => Object.hasOwn(CAT, i.t)).map(i => i.id), c = clean(p); c.items.forEach((i, k) => i.id = ids[k]); S.list[S.cur] = c;
   // Nudge anything that still collides to the nearest free place
   let stuck = 0; for (const id of touched) { const i = find(id); if (!i) continue; const wall = CAT[i.t].wall; if (wall) { const r = ((Math.round(i.r / 90) * 90 + 180) % 360 + 360) % 360 - 180; i.r = r === -180 ? 180 : r; } place(i, i.x, i.z, wall ? 'wall' : 0); if (canSit(i) && !wall) { const h = host(i); if (h) { const r = i.r, own = ops.some(o => o.id === i.id && 'r' in o); onto(i, h, i.x, i.z); if (own) i.r = r; } else if (isTop(i) && ops.some(o => o.op === 'add' && o.t === i.t)) spot(i); } }
+  for (const id of touched) { const i = find(id); if (i) offRad(i); }
   for (const id of touched) { const i = find(id); if (!i || CAT[i.t].flat || i.t === 'bed') continue; if (problems().bad.includes(i) && !(canSit(i) && i.y > 0)) { const x = i.x, z = i.z, r = i.r; if (!seek(i, j => Math.hypot(j.x - x, j.z - z) + (j.r === r ? 0 : 25))) stuck++; } }
   tab = null; if (sel && !find(sel)) sel = null; commit(prev); rebuild(); $('panel').hidden = true; const now = problems().msg.filter(m => !was.has(m)); return now.length ? 'Uwaga: ' + now[0].charAt(0).toLowerCase() + now[0].slice(1) + '.' : '';
 }
@@ -273,14 +281,14 @@ $('q').onfocus = () => { if ($('hint').hidden && !busy && !waiting) hints(AI.rea
 // Shrink the app to the area above the on-screen keyboard
 if (window.visualViewport && matchMedia('(pointer:coarse)').matches) { const f = () => { const v = visualViewport, k = document.activeElement === $('q') && innerHeight - v.height > 120; document.body.classList.toggle('kb', k); document.body.style.height = k ? v.height + 'px' : ''; if (k) scrollTo(0, 0); }; visualViewport.addEventListener('resize', f); $('q').addEventListener('blur', () => setTimeout(f, 60)); }
 
-function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); try { const d = window.claude && window.claude.use && await window.claude.use('downloads'); if (d) return void await d.save({ filename: 'sypialnia.png', data: b }); } catch (x) { return toast('Nie zapisano obrazu'); } const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
+function image() { E.pause = true; E.oroot.visible = E.ghost.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = E.ghost.visible = true; E.pause = false; E.dirty(); try { const d = window.claude && window.claude.use && await window.claude.use('downloads'); if (d) return void await d.save({ filename: 'sypialnia.png', data: b }); } catch (x) { return toast('Nie zapisano obrazu'); } const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
 
 /* ---------- touch and mouse on the model ---------- */
 // First-person walk: drag to look, joystick or WASD / arrows to move
 const BODY = 17, EYE = { adult: 165, child: 120 };
 function standFree(x, z, x0, z0) { // a person is a 34 cm wide circle; walls and furniture stop them
   const R = P().room; if (x < BODY || z < BODY || x > R.W - BODY || z > R.D - BODY) return false; const top = E.walk ? E.walk.eye + 8 : 170, gap = (i, X, Z) => { const a = i.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), p = X - i.x, q = Z - i.z; return Math.hypot(Math.max(0, Math.abs(p * c - q * s) - i.w / 2), Math.max(0, Math.abs(p * s + q * c) - i.d / 2)); };
-  for (const i of P().items) { if (!solid(i) || i.y > top || i.y + i.h < 12) continue; const g = gap(i, x, z); if (g < BODY && (x0 === undefined || g <= gap(i, x0, z0))) return false; } // stepping out of something is always allowed
+  for (const i of [...P().items.filter(solid), RAD()]) { if (i.y > top || i.y + i.h < 12) continue; const g = gap(i, x, z); if (g < BODY && (x0 === undefined || g <= gap(i, x0, z0))) return false; } // stepping out of something is always allowed
   return true;
 }
 function walkOn() { sel = tab = null; panel(); refresh(); document.body.classList.add('walk'); $('walkui').hidden = false; $('stage').append($('walkui')); E.enter(standFree, EYE.adult); $('tall').textContent = 'Wzrost: dorosły'; toast(matchMedia('(pointer:coarse)').matches ? 'Lewe kółko: chodzenie. Przeciągnij obraz, żeby się rozejrzeć.' : 'Chodź klawiszami W A S D lub strzałkami. Przeciągnij myszą, żeby się rozejrzeć.'); }
@@ -316,5 +324,5 @@ function fromLink(s) { const m = String(s).match(/#p=([\w-]+)/); if (!m) return 
 try {
   if (/^#p=/.test(location.hash)) { if (!fromLink(location.hash)) setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); history.replaceState(null, '', location.pathname); }
   AI.connect().then(ok => { $('ailink').hidden = ok || !!window.claude; if (ok) AI.photos().then(l => { $('cam').hidden = !l; if (l && l.mediaTypes) $('file').accept = l.mediaTypes.join(','); }); if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
-  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, send, apply, P, select, get sel() { return sel; } };
+  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); { const c = S.cur; S.list.forEach((p, n) => { S.cur = n; p.items.forEach(offRad); }); S.cur = c; } rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, send, apply, P, select, get sel() { return sel; } };
 } catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }

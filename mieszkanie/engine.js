@@ -3,7 +3,7 @@
 // While the camera rests, many frames with randomly moved lights are averaged. This gives soft shadows and smooth edges.
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { Kit, mat, CAT, T } from './furniture.js?v=1.15';
+import { Kit, mat, CAT, T } from './furniture.js?v=1.16';
 
 const SEQ = [.6180339887, .7548776662, .5698402910, .8191725134, .6710436067, .5497004779, .8566748839, .7338918566], FRAMES = 72, WARM = '#ffd3a1';
 export class Engine {
@@ -14,7 +14,7 @@ export class Engine {
     stage.prepend(R.domElement); R.domElement.setAttribute('role', 'img'); R.domElement.setAttribute('aria-label', 'Model 3D pokoju');
     this.S = new THREE.Scene(); this.over = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(45, 1, .06, 60);
     this.root = new THREE.Group(); this.root.scale.setScalar(.01); this.S.add(this.root);
-    this.oroot = new THREE.Group(); this.oroot.scale.setScalar(.01); this.over.add(this.oroot);
+    this.oroot = new THREE.Group(); this.oroot.scale.setScalar(.01); this.over.add(this.oroot); this.ghost = new THREE.Group(); this.ghost.scale.setScalar(.01); this.over.add(this.ghost);
     const O = this.O = new OrbitControls(this.cam, R.domElement); O.minDistance = .3; O.maxDistance = 30; O.maxPolarAngle = 1.75; O.enableDamping = false;
     O.addEventListener('start', () => { this.view = null; }); O.addEventListener('change', () => this.dirty());
     this.items = new Map(); this.shell = null; this.n = 0; this.pr = Math.min(devicePixelRatio || 1, 2); this.slow = 0;
@@ -119,6 +119,15 @@ export class Engine {
     this.sky.visible = !(out.N || out.S || out.O || out.E) && p.y < H;
     if (this.scr) this.scr.visible = !out.S;
     for (const g of this.items.values()) { const i = g.userData.it, y = (i.y || 0) + i.h, e = this.ext(i); g.visible = !(y > 110 && ((out.S && Math.abs(i.r) === 180 && i.z + e[1] > this.P.D - 9) || (out.E && i.r === -90 && i.x + e[0] > this.P.W - 9) || (out.O && i.r === 90 && i.x - e[0] < 9) || (out.N && i.r === 0 && i.z - e[1] < 9)) || (top && (i.y || 0) > 175)); }
+    this.ghosts(this.walk || top ? [] : [...this.items.values()].filter(g => !g.visible).map(g => g.userData.it).filter(i => i.w >= 40 && i.d >= 20 && (i.y || 0) < 10));
+  }
+  // Large pieces hidden because they stand between the viewer and the room leave a thin outline, so it is clear they are still there
+  ghosts(L) {
+    const key = this.night + JSON.stringify(L.map(i => [i.x, i.y, i.z, i.r, i.w, i.d, i.h])); if (key === this.gkey) return; this.gkey = key;
+    this.ghost.traverse(o => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } }); this.ghost.clear(); const color = this.night ? '#d9d2e8' : '#5b5168';
+    for (const i of L) { const g = new THREE.Group(), l = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(i.w, i.h, i.d)), new THREE.LineBasicMaterial({ color, transparent: true, opacity: this.night ? .5 : .7 })); l.position.y = i.h / 2; g.add(l);
+      { const f = new THREE.Mesh(new THREE.PlaneGeometry(i.w, i.d), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: this.night ? .22 : .34, side: THREE.DoubleSide, depthWrite: false })); f.rotation.x = -Math.PI / 2; f.position.y = 1; g.add(f); }
+      g.position.set(i.x, i.y || 0, i.z); g.rotation.y = i.r * Math.PI / 180; this.ghost.add(g); }
   }
   ext(i) { const a = i.r * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return [(i.w * c + i.d * s) / 2, (i.w * s + i.d * c) / 2]; }
   makeEnv() {
