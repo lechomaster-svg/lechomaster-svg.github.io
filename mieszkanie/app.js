@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.8 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.9 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.8';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.8';
-import { run } from './commands.js?v=1.8';
-import * as AI from './ai.js?v=1.8';
-const VERSION = 'v1.8 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.9';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.9';
+import { run } from './commands.js?v=1.9';
+import * as AI from './ai.js?v=1.9';
+const VERSION = 'v1.9 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -199,17 +199,22 @@ const tell = (s, busy) => { const e = $('say'); e.textContent = s; e.hidden = !s
 // Wishes, questions and longer sentences go to Claude when it is available; short clear commands stay local
 const WISH = /\?|\b(ale|zeby|żeby|aby|bardziej|przytul\w*|ładn\w*|ladn\w*|nowocz\w*|pomys\w*|zapropon\w*|dorad\w*|co byś|co bys|jak\w*|styl\w*|zmieść|zmiesc|zmieśc\w*|urządź|urzadz|zaprojekt\w*|pasuj\w*|zrób|zrob|więcej miejsca|wiecej miejsca)\b/i;
 let busy = null;
+let waiting = null; // request that waits for the password
+function askPassword(text, note) { waiting = text; const q = $('q'); q.value = ''; q.type = 'password'; q.placeholder = 'Hasło do AI'; hints(['anuluj']); tell(note || 'Do tej prośby potrzebne jest AI. Podaj hasło.'); q.focus(); }
+function endPassword() { const q = $('q'), t = waiting; waiting = null; q.type = 'text'; q.value = ''; q.placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; hints([]); tell(''); return t; }
 async function send() {
-  const q = $('q'), v = q.value.trim(); if (busy) return busy.abort(); if (!v) return hints(START);
+  const q = $('q'), v = q.value.trim(); if (busy) return busy.abort();
+  if (waiting) { if (!v) return; const t = endPassword(); if (v === 'anuluj') return; AI.setPassword(v); return wish(t); } if (!v) return hints(START);
   try {
     if (!AI.ready() || !WISH.test(v) && v.split(/\s+/).length <= 12) { const prev = snap(), at = S.cur, h = hist.length, r = command(v); if (r.ok || !AI.ready()) { q.value = ''; q.blur(); return; } if (at === S.cur && prev !== snap()) { S.list[S.cur] = JSON.parse(prev); hist.length = h; save(); rebuild(); } }
-    await wish(v); q.value = ''; q.blur();
+    await wish(v); if (!waiting) { q.value = ''; q.blur(); }
   } catch (x) { console.error(x); tell('Nie udało się wykonać tego polecenia. Napisz je inaczej.'); rebuild(); }
 }
 async function wish(text) {
+  if (AI.needsPassword()) return askPassword(text);
   const ctl = busy = new AbortController(), n = S.cur; $('go').textContent = 'Stop'; hints([]); tell('Claude projektuje…', 1);
   try { const a = await AI.ask(text, P(), CAT, problems().msg, sel, ctl.signal); if (n !== S.cur) return tell('Zmieniono projekt, zanim Claude skończył. Nic nie zostało zmienione.'); const left = apply(a.ops); tell(a.reply + (left ? ' ' + left : '')); hints(a.ops.length ? ['cofnij'] : []); }
-  catch (e) { if (!e || !e.code) throw e; tell(AI.explain(e)); }
+  catch (e) { if (!e || !e.code) throw e; if (e.code === 'bad_password') { setTimeout(() => askPassword(text, AI.explain(e))); return; } tell(AI.explain(e)); }
   finally { busy = null; $('go').textContent = 'Zrób'; }
 }
 function apply(ops) { // carry out checked operations as one undoable step
@@ -230,7 +235,7 @@ function apply(ops) { // carry out checked operations as one undoable step
 $('go').onclick = send; $('cmd').onsubmit = e => { e.preventDefault(); }; $('q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
 $('hint').onpointerdown = e => e.preventDefault();
 $('hint').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.textContent; send(); } };
-$('q').onfocus = () => { if ($('hint').hidden && !busy) hints(AI.ready() ? START_AI : START); };
+$('q').onfocus = () => { if ($('hint').hidden && !busy && !waiting) hints(AI.ready() ? START_AI : START); };
 // Shrink the app to the area above the on-screen keyboard
 if (window.visualViewport && matchMedia('(pointer:coarse)').matches) { const f = () => { const v = visualViewport, k = document.activeElement === $('q') && innerHeight - v.height > 120; document.body.classList.toggle('kb', k); document.body.style.height = k ? v.height + 'px' : ''; if (k) scrollTo(0, 0); }; visualViewport.addEventListener('resize', f); $('q').addEventListener('blur', () => setTimeout(f, 60)); }
 

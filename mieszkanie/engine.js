@@ -3,7 +3,7 @@
 // While the camera rests, many frames with randomly moved lights are averaged. This gives soft shadows and smooth edges.
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { Kit, mat, CAT, T } from './furniture.js?v=1.8';
+import { Kit, mat, CAT, T } from './furniture.js?v=1.9';
 
 const SEQ = [.6180339887, .7548776662, .5698402910, .8191725134, .6710436067, .5497004779, .8566748839, .7338918566], FRAMES = 72, WARM = '#ffd3a1';
 export class Engine {

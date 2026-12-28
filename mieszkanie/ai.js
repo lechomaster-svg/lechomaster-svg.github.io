@@ -1,10 +1,21 @@
-// Mieszkanie 3D - free-form requests answered by Claude on the viewer's own account
+// Mieszkanie 3D - free-form requests answered by Claude
 // Author: Marcin Lechowicz
-// Works only where the page is opened inside Claude; elsewhere connect() resolves null and plain commands stay in charge.
+// Inside Claude it uses the viewer's account. On lechowicz.org it uses the relay below, once its address is set.
+// Without either one only the plain commands work.
+const SERVER = ''; // address of the Cloudflare Worker, e.g. https://mieszkanie-ai.example.workers.dev
+const PASS = 'mieszkanie3d-haslo'; let pass = ''; try { pass = localStorage.getItem(PASS) || ''; } catch (e) { /* storage blocked */ }
 let sample = null; const talk = [];
-export async function connect() { try { sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (e) { sample = null; } return !!sample; }
+export async function connect() { try { sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (e) { sample = null; } if (!sample && SERVER) { sample = { json: relay }; remote = true; } return !!sample; }
+let remote = false;
+export const needsPassword = () => remote && !pass;
+export function setPassword(v) { pass = v; try { v ? localStorage.setItem(PASS, v) : localStorage.removeItem(PASS); } catch (e) { /* kept for this visit only */ } }
+async function relay(prompt, { signal }) {
+  let r, d; try { r = await fetch(SERVER, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pass, prompt }), signal }); d = await r.json(); } catch (e) { throw { code: signal.aborted ? 'cancelled' : 'offline' }; }
+  if (!r.ok) { if (d.error === 'bad_password') setPassword(''); throw { code: d.error || 'upstream' }; }
+  try { const t = String(d.text); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { throw { code: 'invalid_json' }; }
+}
 export const ready = () => !!sample;
-const ERR = { not_granted: 'Claude nie dostał zgody na działanie w tej aplikacji. Proste polecenia nadal działają.', sampling_disabled: 'AI nie jest dostępne na tym koncie. Proste polecenia nadal działają.', rate_limited: 'Limit użycia Claude jest chwilowo wyczerpany. Spróbuj później.', session_expired: 'Zaloguj się ponownie do Claude i spróbuj jeszcze raz.', refused: 'Claude odmówił wykonania tej prośby. Napisz ją inaczej.', cancelled: 'Przerwano.', invalid_json: 'Odpowiedź Claude była nieczytelna. Spróbuj jeszcze raz.' };
+const ERR = { not_granted: 'Claude nie dostał zgody na działanie w tej aplikacji. Proste polecenia nadal działają.', sampling_disabled: 'AI nie jest dostępne na tym koncie. Proste polecenia nadal działają.', rate_limited: 'Limit użycia Claude jest chwilowo wyczerpany. Spróbuj później.', session_expired: 'Zaloguj się ponownie do Claude i spróbuj jeszcze raz.', refused: 'Claude odmówił wykonania tej prośby. Napisz ją inaczej.', cancelled: 'Przerwano.', bad_password: 'Hasło jest nieprawidłowe. Wpisz je jeszcze raz.', no_credit: 'Skończyły się środki na AI. Proste polecenia nadal działają.', bad_key: 'Klucz AI jest nieprawidłowy. Trzeba go poprawić na serwerze.', not_configured: 'Serwer AI nie jest jeszcze skonfigurowany.', offline: 'Brak połączenia z serwerem AI.', invalid_json: 'Odpowiedź Claude była nieczytelna. Spróbuj jeszcze raz.' };
 export const explain = e => ERR[e && e.code] || 'Nie udało się połączyć z Claude. Spróbuj jeszcze raz.';
 
 function prompt(text, p, cat, issues, sel) {
