@@ -5,6 +5,7 @@
 const strip = s => s.toLowerCase().replace(/beż/g, 'bezow').replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 // Furniture words, checked in this order; a longer phrase wins over a shorter one at the same place
 const NOUNS = [
+  ['laptop', /laptop\w*|notebook\w*|komputer\w*/], ['monitor', /monitor\w*/],
   ['nightfloat', /(wiszac\w* (szafk|stolik)\w* nocn\w*|(szafk|stolik)\w* nocn\w* wiszac\w*)/], ['nightstand', /((szafk|stolik)\w* nocn\w*|nocn\w* (szafk|stolik)\w*)/],
   ['upper', /(szafk\w* (gorn\w*|nad lozk\w*)|gorn\w* szafk\w*)/], ['drape', /schow(ek|k)\w*/], ['board', /desk\w* do pras\w*|\bdesk(a|e|i)\b/], ['vacuum', /miotl\w*|\bmat(a|e|y) do jogi|\bmat(a|e|y)\b/],
   ['floorlamp', /lamp\w* (stojac|podlogow)\w*/], ['tablelamp', /lamp\w* (stolow|nocn)\w*|lampk\w*/], ['sconce', /kinkiet\w*/], ['led', /(pas\w* )?\bled\w*/], ['projector', /projektor\w*|rzutnik\w*/], ['tv', /telewizor\w*|\btv\b/],
@@ -36,7 +37,7 @@ function sizes(t, type) {
   g('w', 'szeroko|szerok|szer\\b'); g('d', 'gleboko|glebok|gleb\\b'); g('h', 'wysoko|wysok|wys\\b'); g(type === 'bed' ? 'd' : 'w', 'dlugo|dlug'); return o;
 }
 /* ---------- parser helpers ---------- */
-function nouns(t) { const L = []; for (const [type, re] of NOUNS) for (const m of t.matchAll(new RegExp(re.source, 'g'))) L.push({ type, at: m.index, end: m.index + m[0].length, word: m[0] }); L.sort((a, b) => a.at - b.at || b.end - a.end); const out = []; for (const n of L) if (!out.some(o => n.at < o.end && n.end > o.at)) out.push(n); return out; }
+function nouns(t, own = []) { const L = []; for (const i of own) if (i.name) { const w = strip(i.name).split(' ')[0].replace(/[^a-z0-9]/g, ''), m = w.length > 2 && t.match(new RegExp('\\b' + w.slice(0, Math.max(3, w.length - 2)) + '\\w*')); if (m) L.push({ type: 'custom', name: i.name, at: m.index, end: m.index + m[0].length, word: m[0] }); } for (const [type, re] of NOUNS) for (const m of t.matchAll(new RegExp(re.source, 'g'))) L.push({ type, at: m.index, end: m.index + m[0].length, word: m[0] }); L.sort((a, b) => a.at - b.at || b.end - a.end); const out = []; for (const n of L) if (!out.some(o => n.at < o.end && n.end > o.at)) out.push(n); return out; }
 const VERB = { add: /\b(dodaj|dodac|wstaw|postaw|dostaw|dorzuc|powies|zawies|poloz|umiesc|chce|chcialb|daj|potrzebuj)\w*/, del: /\b(usun|zabierz|wyrzuc|skasuj|zlikwiduj|wywal|wynies|zdejmij)\w*/, move: /\b(przesun|przestaw|przenies|dosun|odsun|przysun|przeloz|przewies|schowaj|ukryj|wsun|zasun)\w*/, rot: /\b(obroc|odwroc|przekrec)\w*/, dup: /\b(powiel|skopiuj|zduplikuj)\w*/, swap: /\b(zamien|zastap|wymien|zmien)\w*/ };
 const PLURAL = /\b(wszystk|obie|oba|obydw|kazd)\w*|(szafki|stoliki) nocne|\b(obrazy|plakaty|kinkiety|fotele|dywany|kwiaty|regaly)\b/;
 const NOTE = 'Napisz np. „dodaj fotel przy oknie” albo „komoda zielona”.';
@@ -54,7 +55,7 @@ export function run(text, A) {
   return { ok, say: say.join(' ') || 'Napisz, co zmienić. ' + NOTE, chips };
 }
 function one(t, A, ctx) {
-  const R = A.room(), nm = i => A.CAT[i.t].n, ns = nouns(t), has = r => r.test(t), num = t.match(new RegExp(N)), cm = v => Math.round(v * 10) / 10 + ' cm';
+  const R = A.room(), nm = i => i.name || A.CAT[i.t].n, ns = nouns(t, A.items()), has = r => r.test(t), num = t.match(new RegExp(N)), cm = v => Math.round(v * 10) / 10 + ' cm';
   if (has(/\bcofnij\b/)) return A.undo() ? 'Cofnięto ostatnią zmianę.' : 'Nie ma czego cofnąć.';
   if (has(/\b(ponow|przywroc zmian)\w*/)) return A.redo() ? 'Przywrócono zmianę.' : 'Nie ma czego ponowić.';
   if (has(/\bkopi[ae]\b/) && !ns.length) { A.copy(); return 'Utworzono kopię projektu. Zmieniasz teraz kopię.'; }
@@ -77,7 +78,9 @@ function one(t, A, ctx) {
 
   // Furniture: where to put it
   const verb = has(VERB.del) ? 'del' : has(VERB.rot) ? 'rot' : has(VERB.dup) ? 'dup' : has(VERB.move) ? 'move' : has(VERB.add) ? 'add' : has(VERB.swap) ? 'swap' : null, sel = A.sel();
-  const PREP = /\b(przy|obok|kolo|pod|nad|na|do|od|naprzeciw\w*|blisko|blizej|strone|miedzy|za|przed)( (?!i\b|okn|drzwi|scian)\w+)? ?$/, ref = ns.find((n, k) => (k > 0 || verb === 'move') && PREP.test(t.slice(0, n.at)) && n !== ns[0]) || null, tgt = ns[0] || null;
+  const PREP = /\b(przy|obok|kolo|pod|nad|na|do|od|naprzeciw\w*|blisko|blizej|strone|miedzy|za|przed)( (?!i\b|okn|drzwi|scian)\w+)? ?$/, lead = n => { const m = PREP.exec(t.slice(0, n.at)); return !!m && !(m[2] && nouns(m[2], A.items()).length); }, loose = verb === 'add' && ns.length && lead(ns[0]) ? ns.find(n => !lead(n)) : null; let ref = ns.find((n, k) => (k > 0 || verb === 'move') && lead(n) && n !== ns[0]) || null; let tgt = ns[0] || null;
+  if (verb === 'add' && tgt && lead(tgt)) { // "dodaj na biurko ...": the place comes first, or the thing itself is unknown
+    if (!loose) return { say: 'Nie mam takiego przedmiotu w katalogu.', chips: ['dodaj laptop', 'dodaj monitor', 'dodaj roślinę'] }; ref = tgt; tgt = loose; }
   const place = () => { const C = [], refI = ref && pickRef(ref); const edge = (i, w) => { const [ex, ez] = A.ext(i); return w === 'x' ? i.x - ex : i.z - ez; };
     if (has(/okn/)) C.push(i => edge(i, 'x') + .25 * Math.abs(i.z - R.D / 2)); if (has(/drzwi/)) C.push(i => Math.hypot(i.x - (R.W - 53), i.z - R.D)); if (has(/\bro(g|gu|ga)\b|kac(ie|t)/)) C.push(i => { const [ex, ez] = A.ext(i); return Math.min(i.x - ex, R.W - i.x - ex) + Math.min(i.z - ez, R.D - i.z - ez); }); if (has(/srod/)) C.push(i => Math.hypot(i.x - R.W / 2, i.z - R.D / 2));
     if (refI && has(/naprzeciw/)) C.push(i => { const o = Math.abs(refI.r) === 180 ? 0 : refI.r === 0 ? 180 : -refI.r; return (i.r === o ? 0 : 300) + (refI.r % 180 ? Math.abs(i.z - refI.z) : Math.abs(i.x - refI.x)); }); else if (refI) C.push(i => { const a = A.ext(i), b = A.ext(refI), gx = Math.max(0, Math.abs(i.x - refI.x) - a[0] - b[0]), gz = Math.max(0, Math.abs(i.z - refI.z) - a[1] - b[1]); return Math.hypot(gx, gz) * 2 + .15 * Math.hypot(i.x - refI.x, i.z - refI.z); }); const all = A.items(); if (!C.length) C.push(i => { // sensible defaults next to the bed
@@ -85,17 +88,17 @@ function one(t, A, ctx) {
       if (/^night/.test(i.t)) { const b = all.find(j => j.t === 'bed'); return b ? Math.abs(Math.abs(i.x - b.x) - b.w / 2 - i.w / 2 - 3) + (i.r === b.r ? 0 : 200) : 0; } return 0; });
     return { cost: C.length ? i => C.reduce((s, f) => s + f(i), 0) : null, ref: refI, on: ref && /\bna( \w+)? ?$/.test(t.slice(0, ref.at)), over: ref && /\bnad( \w+)? ?$/.test(t.slice(0, ref.at)) }; };
   const pickRef = n => { const L = A.items().filter(i => i.t === n.type || n.type === 'nightstand' && i.t === 'nightfloat'); return L.length < 2 ? L[0] : has(/praw(a|y|e|ej|ym)\b/) ? L.reduce((a, b) => b.x > a.x ? b : a) : L.reduce((a, b) => b.w > a.w ? b : a); };
-  const put = i => { const p = place(); if (p.ref && p.on && (A.CAT[i.t].top || i.t === 'plant')) { i.x = p.ref.x; i.z = p.ref.z; i.y = p.ref.y + p.ref.h; return true; } if (p.ref && p.over && A.CAT[i.t].wall) { i.r = p.ref.r; i.y = Math.min(R.H - i.h, Math.max(i.y, p.ref.y + p.ref.h + 12)); i.x = p.ref.x; i.z = p.ref.z; A.place(i, i.x, i.z, 'wall'); return true; } return A.seek(i, p.cost); };
+  const put = i => { const p = place(); if (p.ref && p.on && (A.CAT[i.t].top || i.sit || i.t === 'plant')) { A.onto(i, p.ref); return true; } if (p.ref && p.over && A.CAT[i.t].wall) { i.r = p.ref.r; i.y = Math.min(R.H - i.h, Math.max(i.y, p.ref.y + p.ref.h + 12)); i.x = p.ref.x; i.z = p.ref.z; A.place(i, i.x, i.z, 'wall'); return true; } return A.seek(i, p.cost); };
   const dims = (i, o) => { let note = ''; const top = A.riders(i), was = i.w, side = i.t !== 'bed' || i.r % 180 ? [] : A.items().filter(j => /^night|sconce/.test(j.t) && j.r === i.r && Math.abs(Math.abs(j.x - i.x) - (i.w + j.w) / 2) < 22).map(j => [j, Math.sign(j.x - i.x), j.t === 'sconce' ? [] : A.riders(j)]); const s = { ...o }; if (i.t === 'bed' && s.w && [200, 210, 220].includes(s.d) && s.w % 10 === 0) { s.w += 6; s.d += 16; note = ` To materac ${o.w} × ${o.d}, z ramą ${s.w} × ${s.d} cm.`; }
     const back = i.d; for (const k of ['w', 'd', 'h']) if (s[k]) i[k] = Math.min({ w: 500, d: 300, h: R.H }[k], Math.max({ w: 5, d: 1, h: 1 }[k], s[k])); const a = i.r * Math.PI / 180, q = (i.d - back) / 2; i.x += Math.sin(a) * q; i.z += Math.cos(a) * q; A.place(i, i.x, i.z, A.CAT[i.t].wall ? 'wall' : 0); for (const j of top) { j.y = i.y + i.h; A.moved(j); } const dw = (i.w - was) / 2; if (dw) for (const [j, k, l] of side) { const x = j.x; A.place(j, x + k * dw, j.z, A.CAT[j.t].wall ? 'wall' : 0); A.moved(j); for (const q of l) { q.x += j.x - x; A.moved(q); } } return note; };
 
   if (verb === 'add' && tgt) {
-    const o = sizes(ref ? t.slice(0, ref.at) : t, tgt.type), col = colour(t), n = Math.min(4, /\b(dwa|dwie)\b/.test(t) ? 2 : /\btrzy\b/.test(t) ? 3 : /\bcztery\b/.test(t) ? 4 : 1), out = [], list = ns.filter(x => x !== ref && !(ref && x.at > ref.at)); let miss = 0, note = '';
+    const o = sizes(ref && !loose ? t.slice(0, ref.at) : t, tgt.type), col = colour(t), n = Math.min(4, /\b(dwa|dwie)\b/.test(t) ? 2 : /\btrzy\b/.test(t) ? 3 : /\bcztery\b/.test(t) ? 4 : 1), out = [], list = loose ? [loose] : ns.filter(x => x !== ref && !(ref && x.at > ref.at)); let miss = 0, note = '';
     for (const x of list) for (let k = 0; k < (list.length > 1 ? 1 : n); k++) { const i = A.make(x.type); if (col) i.c = col.hex; const s = { ...o }; if (i.t === 'bed' && s.w && s.d >= 200 && s.w % 10 === 0) { s.w += 6; s.d += 16; } for (const q of ['w', 'd', 'h']) if (s[q]) i[q] = s[q]; if (!put(i)) miss++; A.commitItem(i); ctx.last = i; out.push(nm(i).toLowerCase()); A.select(i.id); }
     return `Dodano: ${out.join(', ')}.` + (miss ? ' Nie zmieści się bez nachodzenia na inne meble, więc przesuń ten mebel albo coś usuń.' : '');
   }
   // Which existing piece is meant
-  let L = tgt ? A.items().filter(i => i.t === tgt.type || tgt.type === 'nightstand' && i.t === 'nightfloat') : [];
+  let L = tgt ? A.items().filter(i => i.t === tgt.type && (!tgt.name || i.name === tgt.name) || tgt.type === 'nightstand' && i.t === 'nightfloat') : [];
   if (!tgt) { const i = ctx.last && A.items().includes(ctx.last) ? ctx.last : sel || ctx.prev; if (!i || !act && !num && !colour(t, '#888888') && !/sz(y|a|e)\b/.test(t)) return { say: act || num || colour(t, '#888888') ? 'Którego mebla to dotyczy? Napisz nazwę albo najpierw go zaznacz.' : 'Nie rozumiem: „' + t.slice(0, 60) + '”. ' + NOTE, chips: ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa'] }; L = [i]; }
   if (!L.length) return { say: `W projekcie nie ma: ${A.CAT[tgt.type].n.toLowerCase()}.`, chips: ['dodaj ' + A.CAT[tgt.type].n.toLowerCase()] };
   if (hide && tgt.type !== 'drape') { // stand pieces against the wall and hang a curtain in front of them
@@ -134,7 +137,7 @@ function one(t, A, ctx) {
   const done = []; let note = ''; const step = num && /\bo \d/.test(t) ? +num[1] : 10, D = {}, add = (k, s) => D[k] = (D[k] || 0) + s * step, long = L[0].t === 'bed' ? 'd' : 'w';
   if (has(/szersz|poszerz/)) add('w', 1); if (has(/wezsz|zwez/)) add('w', -1); if (has(/wyzsz|podwyzsz/)) add('h', 1); if (has(/nizsz|obniz/)) add('h', -1); if (has(/glebsz/)) add('d', 1); if (has(/plytsz/)) add('d', -1); if (has(/dluzsz|wydluz/)) add(long, 1); if (has(/krotsz|skroc/)) add(long, -1); if (has(/wieksz|powieksz/)) { add('w', 1); if (!A.CAT[L[0].t].wall) add('d', 1); else add('h', 1); } if (has(/mniejsz|pomniejsz|zmniejsz/)) { add('w', -1); if (!A.CAT[L[0].t].wall) add('d', -1); else add('h', -1); }
   const o = sizes(t, L[0].t); for (const i of L) { const s = { ...o }; for (const k in D) s[k] = i[k] + D[k]; if (Object.keys(s).length) { note = dims(i, s); done.push('wymiary'); } }
-  const c = colour(t, L[0].c); if (c && !['led', 'tv'].includes(L[0].t)) { for (const i of L) i.c = c.hex; done.push('kolor'); }
+  const c = colour(t, L[0].c); if (c && !['led', 'tv', 'custom'].includes(L[0].t)) { for (const i of L) i.c = c.hex; done.push('kolor'); }
   if (!done.length) { A.select(L[0].id); const n = tgtName(t, tgt) || nm(L[0]).toLowerCase(), b = L[0].t === 'bed'; return { say: `Co zmienić? ${nm(L[0])} ma teraz ${dim(L[0])}.`, chips: b ? ['łóżko 180x200', 'łóżko 140x200', 'łóżko beżowe', 'pościel granatowa'] : [n + ' szersza o 20', n + ' dębowa', n + ' biała', 'usuń ' + n] }; }
   for (const i of L) A.update(i); return `${names}: zmieniono ${[...new Set(done)].join(' i ')}.` + (done.includes('wymiary') ? ` Teraz ${dim(L[0])}.` : '') + note;
 }

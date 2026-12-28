@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.10 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.11 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.10';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.10';
-import { run } from './commands.js?v=1.10';
-import * as AI from './ai.js?v=1.10';
-const VERSION = 'v1.10 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.11';
+import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.11';
+import { run } from './commands.js?v=1.11';
+import * as AI from './ai.js?v=1.11';
+const VERSION = 'v1.11 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -41,8 +41,11 @@ const num = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) :
 function clean(p) { // validate anything that comes from storage, a file or a link
   if (!p || !p.room || !Array.isArray(p.items)) return null; const r = p.room, q = preset(1).room;
   return { ver: num(p.ver, 0, 99, 0), name: String(p.name || 'Projekt').slice(0, 40), room: { W: num(r.W, 300, 600, 366), D: num(r.D, 250, 600, 315), H: num(r.H, 220, 350, 260), wall: hex(r.wall, q.wall), accent: hex(r.accent, q.accent), floor: hex(r.floor, q.floor), curtain: r.curtain ? hex(r.curtain, null) : null, lamp: ['paper', 'slat'].includes(r.lamp) ? r.lamp : 'globe', door: num(r.door, 0, 90, 90) },
-    items: p.items.filter(i => i && CAT[i.t]).slice(0, 80).map((i, n) => { const c = CAT[i.t]; return { id: n + 1, t: i.t, x: num(i.x, 0, 600, 100), z: num(i.z, 0, 600, 100), r: num(i.r, -360, 360, 0), w: num(i.w, 5, 500, c.w), d: num(i.d, 1, 300, c.d), h: num(i.h, 1, 300, c.h), y: num(i.y, 0, 300, 0), c: hex(i.c, c.c), ...(c.set !== undefined ? { set: num(i.set, 0, 3, 1) | 0 } : {}), ...(c.art ? { art: num(i.art, 0, 2, 0) | 0 } : {}), bar: i.bar ? 1 : 0, top: i.top ? 1 : 0 }; }) };
+    items: p.items.filter(i => i && CAT[i.t]).slice(0, 80).map((i, n) => { const c = CAT[i.t]; return { id: n + 1, t: i.t, x: num(i.x, 0, 600, 100), z: num(i.z, 0, 600, 100), r: num(i.r, -360, 360, 0), w: num(i.w, 5, 500, c.w), d: num(i.d, 1, 300, c.d), h: num(i.h, 1, 300, c.h), y: num(i.y, 0, 300, 0), c: hex(i.c, c.c), ...(c.set !== undefined ? { set: num(i.set, 0, 3, 1) | 0 } : {}), ...(c.art ? { art: num(i.art, 0, 2, 0) | 0 } : {}), bar: i.bar ? 1 : 0, top: i.top ? 1 : 0, ...own(i) }; }) };
 }
+// Extra fields of an object designed by the AI
+function own(i) { if (i.t !== 'custom') return {}; return { name: String(i.name || 'Własny przedmiot').slice(0, 30), sit: i.sit ? 1 : 0, ...(cleanParts(i.parts, i.base) || {}) }; }
+const nameOf = i => i.name || CAT[i.t].n;
 try { const o = JSON.parse(localStorage.getItem(KEY)); const l = o && o.list.map(clean).filter(Boolean); if (l && l.length) S = { cur: num(o.cur, 0, l.length - 1, 0), list: l }; } catch (e) { /* first visit or storage blocked */ }
 // Bring projects saved by earlier versions up to date; furniture moved or resized by hand stays as it is
 { const G = ['x', 'z', 'w', 'd', 'h', 'y', 'r'], all = m => [0, 1, 2, 3].map(v => preset(v, m).items), old = [all(M0), all(M1)], now = all(M);
@@ -68,7 +71,7 @@ const inside = (i, c) => { const a = -c.r * Math.PI / 180, s = Math.sin(a), k = 
 const clash = (i, j, p, q) => hit(p, q) && !(j.t === 'drape' && inside(i, j) || i.t === 'drape' && inside(j, i));
 const vert = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
 function problems() {
-  const L = P().items, R = P().room, bad = new Set(), msg = [], nm = i => CAT[i.t].n, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
+  const L = P().items, R = P().room, bad = new Set(), msg = [], nm = nameOf, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
   for (let a = 0; a < L.length; a++) { const i = L[a]; if (!solid(i)) continue;
     for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && clash(i, j, zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
     if (i.t !== 'vacuum' && vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
@@ -80,20 +83,24 @@ function problems() {
 function place(i, x, z, drag) { // clamp to the room, snap to walls and neighbours
   const R = P().room, c = CAT[i.t];
   if (c.wall) { if (drag !== 'wall') { const d = [[z, 0], [R.W - x, -90], [R.D - z, 180], [x, 90]].sort((a, b) => a[0] - b[0])[0]; i.r = d[1]; } const h = i.d / 2, off = c.wall && i.t !== 'panel' ? behind(i) : 0; const [ex, ez] = E.ext(i); x = Math.max(ex, Math.min(R.W - ex, x)); z = Math.max(ez, Math.min(R.D - ez, z)); if (i.r === 0) z = h + off; if (i.r === 180) z = R.D - h - off; if (i.r === 90) x = h + off; if (i.r === -90) x = R.W - h - off; i.x = x; i.z = z; return; }
-  const [ex, ez] = E.ext(i), sn = (v, e, max, ax) => { const g = drag ? 7 : 0; let best = g, out = v; const t = (p) => { const q = Math.abs(p - v); if (q < best) { best = q; out = p; } }; t(e); t(max - e); if (g && !c.flat && !c.top) for (const j of P().items) if (j !== i && solid(j) && vert(i, j)) { const f = E.ext(j), o = ax ? [i.x, ex, j.x, f[0], j.z, f[1]] : [i.z, ez, j.z, f[1], j.x, f[0]]; if (Math.abs(o[0] - o[2]) < o[1] + o[3] + 8) { t(o[4] - o[5] - e - .2); t(o[4] + o[5] + e + .2); } } return Math.max(e, Math.min(max - e, out)); };
+  const [ex, ez] = E.ext(i), sn = (v, e, max, ax) => { const g = drag ? 7 : 0; let best = g, out = v; const t = (p) => { const q = Math.abs(p - v); if (q < best) { best = q; out = p; } }; t(e); t(max - e); if (g && !c.flat && !isTop(i)) for (const j of P().items) if (j !== i && solid(j) && vert(i, j)) { const f = E.ext(j), o = ax ? [i.x, ex, j.x, f[0], j.z, f[1]] : [i.z, ez, j.z, f[1], j.x, f[0]]; if (Math.abs(o[0] - o[2]) < o[1] + o[3] + 8) { t(o[4] - o[5] - e - .2); t(o[4] + o[5] + e + .2); } } return Math.max(e, Math.min(max - e, out)); };
   i.x = sn(x, Math.min(ex, R.W / 2), R.W, 0); i.z = sn(z, Math.min(ez, R.D / 2), R.D, 1);
 }
 const behind = i => { const p = P().items.find(j => j.t === 'panel' && j !== i && j.r === i.r); return p && i.y < p.y + p.h ? 3 : 0; };
-const riders = i => i.y > 0 && !CAT[i.t].top ? [] : P().items.filter(j => j !== i && !CAT[j.t].wall && j.y > 0 && Math.abs(j.y - i.y - i.h) < 6 && hit(corners(i), corners(j), 0));
-const surface = i => { let y = 0; for (const j of P().items) if (j !== i && !CAT[j.t].top && j.t !== 'plant' && !CAT[j.t].flat && j.y + j.h < 130 && j.t !== 'bed' && hit(corners(i), corners(j), Math.min(i.w, i.d) / 2)) y = Math.max(y, j.y + j.h); return y; };
-const canSit = i => CAT[i.t].top || (i.t === 'plant' && i.h < 70);
+const riders = i => i.y > 0 && !isTop(i) ? [] : P().items.filter(j => j !== i && !CAT[j.t].wall && j.y > 0 && Math.abs(j.y - i.y - i.h) < 6 && hit(corners(i), corners(j), 0));
+const surface = i => { let y = 0; for (const j of P().items) if (j !== i && !isTop(j) && j.t !== 'plant' && !CAT[j.t].flat && j.y + j.h < 130 && j.t !== 'bed' && hit(corners(i), corners(j), Math.min(i.w, i.d) / 2)) y = Math.max(y, j.y + j.h); return y; };
+const isTop = i => CAT[i.t].top || i.sit;
+// Put a small thing on top of a piece of furniture, beside whatever already stands there
+function onto(i, h, x = h.x, z = h.z) { const a = h.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), R = Math.max(0, h.w / 2 - i.w / 2), D = Math.max(0, h.d / 2 - i.d / 2); i.r = h.r; i.y = h.y + h.h; const u0 = Math.max(-R, Math.min(R, (x - h.x) * c - (z - h.z) * s)), v0 = Math.max(-D, Math.min(D, (x - h.x) * s + (z - h.z) * c)); const put = (u, v) => { i.x = h.x + u * c + v * s; i.z = h.z - u * s + v * c; }, L = P().items.filter(j => j !== i && j !== h && solid(j) && vert(i, j)); for (let k = 0; k <= h.w; k += 3) for (const u of [u0 + k, u0 - k]) if (Math.abs(u) <= R) { put(u, v0); if (!L.some(j => hit(corners(i), corners(j), .5))) return true; } put(u0, v0); return false; }
+const host = i => { let b = null; for (const j of P().items) if (j !== i && !canSit(j) && !CAT[j.t].flat && j.t !== 'bed' && j.y + j.h < 130 && hit(corners(i), corners(j), 0) && (!b || j.y + j.h > b.y + b.h)) b = j; return b; };
+const canSit = i => isTop(i) || (i.t === 'plant' && i.h < 70);
 
 /* ---------- UI ---------- */
 let tt; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3200); }
 const VIEWS = [['all', 'Całość'], ['top', 'Z góry'], ['door', 'Od drzwi'], ['bed', 'Z łóżka'], ['win', 'Od okna']];
 function refresh() {
   const p = problems(), i = sel && find(sel), w = $('warn'), R = P().room;
-  const shown = i ? p.msg.filter(m => m.toLowerCase().includes(CAT[i.t].n.toLowerCase())) : p.msg; w.hidden = !shown.length; w.textContent = shown.length ? shown[0] + (shown.length > 1 ? ` (+${shown.length - 1})` : '') : '';
+  const shown = i ? p.msg.filter(m => m.toLowerCase().includes(nameOf(i).toLowerCase())) : p.msg; w.hidden = !shown.length; w.textContent = shown.length ? shown[0] + (shown.length > 1 ? ` (+${shown.length - 1})` : '') : '';
   const D = []; if (i) { const [ex, ez] = E.ext(i), y = Math.max(2, i.y + 1), r = v => Math.round(v) + ' cm'; if (!(CAT[i.t].wall && Math.abs(i.r) === 90)) { D.push([0, y, i.z, i.x - ex, y, i.z, r(i.x - ex)], [i.x + ex, y, i.z, R.W, y, i.z, r(R.W - i.x - ex)]); } if (!(CAT[i.t].wall && i.r % 180 === 0)) { D.push([i.x, y, 0, i.x, y, i.z - ez, r(i.z - ez)], [i.x, y, i.z + ez, i.x, y, R.D, r(R.D - i.z - ez)]); } }
   if (dims && !i) { const b = P().items.find(j => j.t === 'bed'); if (b) { const [ex, ez] = E.ext(b), near = (ax) => { let m = ax ? R.D : R.W; for (const j of P().items) if (j !== b && solid(j) && j.y < 60 && !CAT[j.t].top) { const f = E.ext(j); if (ax ? Math.abs(j.x - b.x) < ex + f[0] - 5 && j.z > b.z : Math.abs(j.z - b.z) < ez * .6 + f[1] && j.x > b.x && j.z + f[1] > b.z) m = Math.min(m, ax ? j.z - f[1] : j.x - f[0]); } return m; }, zz = near(1), xx = near(0), r = v => Math.round(v) + ' cm'; if (zz - b.z - ez > 3) D.push([b.x, 66, b.z + ez, b.x, 66, zz, r(zz - b.z - ez)]); if (xx - b.x - ex > 3) D.push([b.x + ex, 66, b.z + 20, xx, 66, b.z + 20, r(xx - b.x - ex)]); D.push([0, 66, b.z + 20, b.x - ex, 66, b.z + 20, r(b.x - ex)]); } }
   E.overlay(i, p.bad.filter(j => i || !(S.cur === 0 && j.t === 'vacuum')), D, dims);
@@ -108,13 +115,13 @@ function panel() {
   const p = $('panel'), i = sel && find(sel); p.hidden = !(i || tab); p.classList.toggle('low', !!i); if (p.hidden) return;
   const head = t => `<div class="top"><h2>${t}</h2><button data-a="close">Gotowe</button></div>`;
   if (i) { const c = CAT[i.t], [ex, ez] = E.ext(i);
-    p.innerHTML = head(c.n) + `<div class="row">${c.wall ? '' : '<button data-a="rot">Obróć 90°</button><button data-a="rot15" aria-label="Obróć o 15 stopni">15°</button>'}<button data-a="dup">Powiel</button><button data-a="del">Usuń</button></div>
+    p.innerHTML = head(esc(nameOf(i))) + `<div class="row">${c.wall ? '' : '<button data-a="rot">Obróć 90°</button><button data-a="rot15" aria-label="Obróć o 15 stopni">15°</button>'}<button data-a="dup">Powiel</button><button data-a="del">Usuń</button></div>
     <div class="f">${nf('w', 'Szerokość, cm', i.w, 10, 500)}${nf('d', 'Głębokość, cm', i.d, 1, 300)}${nf('h', 'Wysokość, cm', i.h, 1, 300)}${nf('px', 'Od okna, cm', i.x - ex, 0, 600)}${nf('pz', 'Od ściany z łóżkiem', i.z - ez, 0, 600)}${c.wall || canSit(i) ? nf('y', 'Nad podłogą, cm', i.y, 0, 300) : ''}</div>
-    ${['led', 'tv'].includes(i.t) ? '' : '<h3>Kolor</h3>' + sw(COLORS, i.c, 'c')}
+    ${['led', 'tv', 'custom'].includes(i.t) ? '' : '<h3>Kolor</h3>' + sw(COLORS, i.c, 'c')}
     ${i.t === 'bed' ? '<h3>Pościel</h3><div class="row">' + ['Szara', 'Śliwkowa', 'Granatowa', 'Gliniana'].map((n, k) => `<button data-set="${k}" aria-pressed="${i.set === k}">${n}</button>`).join('') + '</div>' : ''}
     ${i.t === 'picture' ? '<h3>Motyw</h3><div class="row">' + ['Gładki', 'Fioletowy', 'Różowy'].map((n, k) => `<button data-art="${k}" aria-pressed="${i.art === k}">${n}</button>`).join('') + '</div>' : ''}
     ${['wardrobe', 'upper', 'dresser', 'nightstand'].includes(i.t) ? `<h3>Uchwyty</h3><div class="row"><button data-bar="0" aria-pressed="${!i.bar}">Czarne gałki</button><button data-bar="1" aria-pressed="${!!i.bar}">Mosiężne listwy</button></div>` : ''}`; }
-  else if (tab === 'add') { const g = {}; for (const t in CAT) (g[CAT[t].g] ||= []).push(t); p.innerHTML = head('Dodaj mebel') + Object.entries(g).map(([n, l]) => `<h3>${n}</h3><div class="cat">${l.map(t => `<button data-t="${t}">${CAT[t].n}<small>${CAT[t].w} × ${CAT[t].d} × ${CAT[t].h} cm</small></button>`).join('')}</div>`).join(''); }
+  else if (tab === 'add') { const g = {}; for (const t in CAT) if (!CAT[t].hidden) (g[CAT[t].g] ||= []).push(t); p.innerHTML = head('Dodaj mebel') + Object.entries(g).map(([n, l]) => `<h3>${n}</h3><div class="cat">${l.map(t => `<button data-t="${t}">${CAT[t].n}<small>${CAT[t].w} × ${CAT[t].d} × ${CAT[t].h} cm</small></button>`).join('')}</div>`).join(''); }
   else if (tab === 'room') { const r = P().room; p.innerHTML = head('Pokój') + `<div class="f">${nf('rW', 'Okno – szafa, cm', r.W, 300, 600)}${nf('rD', 'Łóżko – komoda, cm', r.D, 250, 600)}${nf('rH', 'Wysokość, cm', r.H, 220, 350)}</div>
     <h3>Ściana za łóżkiem</h3>${sw(['#dcd9d4', '#8a7480', '#c29c86', '#b7a58e', '#94a08c', '#5f6f86', '#e9e3da'], r.accent, 'accent')}<h3>Pozostałe ściany</h3>${sw(['#dcd9d4', '#f1eeea', '#e2dace', '#ece6dc', '#d5dade', '#d9dfd3'], r.wall, 'wall')}<h3>Podłoga</h3>${sw(['#ffffff', '#ffe2bd', '#c9a58a', '#8c7466', '#dfe0e2'], r.floor, 'floor')}
     <h3>Zasłony</h3>${sw(['#ad99a7', '#cbbdab', '#ece4d9', '#46506e', '#8f9a86'], r.curtain, 'curtain')}<div class="row" style="margin-top:8px"><button data-a="nocur" aria-pressed="${!r.curtain}">Bez zasłon</button></div>
@@ -156,7 +163,7 @@ $('panel').onclick = async e => {
 };
 function spot(n) { // first free place on the floor or on a wall
   const R = P().room, c = CAT[n.t], free = () => !P().items.some(j => j !== n && solid(j) && vert(n, j) && clash(n, j, corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
-  if (c.top) { const b = P().items.find(j => /night|dresser|console|desk/.test(j.t) && !P().items.some(k => k !== n && k !== j && Math.abs(k.y - j.y - j.h) < 3 && hit(corners(j), corners(k)))); if (b) { n.x = b.x; n.z = b.z; n.y = b.y + b.h; return; } n.y = 0; }
+  if (isTop(n)) { const b = [...P().items].sort((a, b) => /laptop|monitor|custom/.test(n.t) ? (b.t === 'desk') - (a.t === 'desk') : 0).find(j => /night|dresser|console|desk/.test(j.t) && !P().items.some(k => k !== n && k !== j && Math.abs(k.y - j.y - j.h) < 3 && hit(corners(j), corners(k)))); if (b) { return onto(n, b); } n.y = 0; }
   if (c.flat) return place(n, x0, z0);
   if (c.wall) { for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2; u += 10) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); if (free() && !(r === 90 && n.y + n.h > 85)) return; } n.r = 180; return place(n, 100, R.D, 'wall'); }
   for (let z = R.D; z >= 0; z -= 10) for (let x = 0; x <= R.W; x += 10) for (const r of [180, 90, 0, -90]) { n.r = r; place(n, x, z); if (free()) return; }
@@ -176,7 +183,7 @@ $('panel').onchange = e => {
 /* ---------- typed commands ---------- */
 function seek(n, cost) { // best free place for an item; cost(item) is lower where it should stand
   const R = P().room, c = CAT[n.t], keep = [n.x, n.z, n.r, n.y], door = [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], L = P().items.filter(j => j !== n && solid(j) && !riders(n).includes(j)).map(j => [j, corners(j)]); let best = null, bc = 1e9;
-  if (c.top && !cost) return spot(n) !== false; const lift = canSit(n) && n.y > 0; if (lift) n.y = 0;
+  if (isTop(n) && !cost) return spot(n) !== false; const lift = canSit(n) && n.y > 0; if (lift) n.y = 0;
   const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (!c.flat && (L.some(([j, q]) => vert(n, j) && clash(n, j, k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
   if (c.flat) { n.r = 0; for (let z = 0; z <= R.D; z += 10) for (let x = 0; x <= R.W; x += 10) { place(n, x, z); if (!cost) { place(n, R.W / 2, R.D / 2); best = [n.x, n.z, 0]; break; } test(); } }
   else if (c.wall) for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2 + .1; u += 5) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); test(); }
@@ -185,7 +192,7 @@ function seek(n, cost) { // best free place for an item; cost(item) is lower whe
 }
 function command(text) {
   const prev = snap(), at = S.cur; let hop = false; const id = sel;
-  const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, riders, inside, roomApply,
+  const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, onto, riders, inside, roomApply,
     make: (t, src) => ({ ...(src ? clone(src) : mk(t, P().room.W / 2, P().room.D / 2)), id: Math.max(0, ...P().items.map(j => j.id)) + 1 }), commitItem: i => { P().items.push(i); E.setItem(i); }, remove: i => { P().items = P().items.filter(j => j !== i); E.drop(i.id); if (sel === i.id) sel = null; },
     update: i => E.setItem(i), moved: i => { i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); E.env = E.relamp = true; }, select: i => { sel = i; tab = null; }, undo: () => { hop = true; const n = hist.length; step(hist, fut); return n > 0; }, redo: () => { hop = true; const n = fut.length; step(fut, hist); return n > 0; },
     night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });
@@ -193,7 +200,7 @@ function command(text) {
   // Keep the model visible after a command; the item panel opens on tap
   if (sel !== id || !sel) tab = null; $('panel').hidden = true; tell(r.say); hints(r.chips); return r;
 }
-const START_AI = ['zrób przytulniej', 'co byś tu zmienił?', 'zmieść biurko, ale nie zasłaniaj okna', 'urządź w stylu skandynawskim'], START = ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa', 'zamień komodę na konsolę', 'cofnij'];
+const START_AI = ['zrób przytulniej', 'co byś tu zmienił?', 'zmieść biurko, ale nie zasłaniaj okna', 'urządź w stylu skandynawskim', 'postaw na komodzie wieżę Hi-Fi'], START = ['dodaj fotel przy oknie', 'dodaj laptop', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa', 'zamień komodę na konsolę', 'cofnij'];
 function hints(l) { const h = $('hint'); h.replaceChildren(...l.map(x => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x; return b; })); h.hidden = !l.length; }
 const tell = (s, busy) => { const e = $('say'); e.textContent = s; e.hidden = !s; e.classList.toggle('busy', !!busy); };
 // Wishes, questions and longer sentences go to Claude when it is available; short clear commands stay local
@@ -222,13 +229,14 @@ function apply(ops) { // carry out checked operations as one undoable step
   for (const o of ops) {
     if (o.op === 'night') { night = !!o.on; continue; } if (o.op === 'room') { for (const k of ['W', 'D', 'H', 'wall', 'accent', 'floor', 'curtain', 'lamp', 'door']) if (k in o) p.room[k] = o[k]; continue; }
     if (o.op === 'remove') { p.items = p.items.filter(i => i.id !== o.id); continue; }
-    let i = o.op === 'set' ? p.items.find(j => j.id === o.id) : null; if (o.op === 'add' && Object.hasOwn(CAT, o.t) && p.items.length < 80) { i = mk(o.t, p.room.W / 2, p.room.D / 2); i.id = Math.max(0, ...p.items.map(j => j.id)) + 1; p.items.push(i); } if (!i) continue;
+    let i = o.op === 'set' ? p.items.find(j => j.id === o.id) : null; if (o.op === 'add' && Object.hasOwn(CAT, o.t) && p.items.length < 80 && (o.t !== 'custom' || cleanParts(o.parts))) { i = mk(o.t, p.room.W / 2, p.room.D / 2); i.id = Math.max(0, ...p.items.map(j => j.id)) + 1; p.items.push(i); } if (!i) continue;
+    if (i.t === 'custom') { const q = cleanParts(o.parts); if (q) { Object.assign(i, q); [i.w, i.h, i.d] = q.base; } if (o.name) i.name = String(o.name).slice(0, 30); if (o.op === 'add') { i.name ||= 'Własny przedmiot'; i.sit = o.sit ? 1 : 0; } }
     const ride = o.op === 'set' ? riders(i).map(j => [j, j.x - i.x, j.z - i.z]) : [], old = i.y + i.h; for (const k of F) if (k in o && (k !== 'set' || CAT[i.t].set !== undefined) && (k !== 'art' || CAT[i.t].art)) i[k] = o[k]; if (['x', 'z', 'r', 'w', 'd', 'h', 'y'].some(k => k in o)) touched.push(i.id);
     for (const [j, a, b] of ride) if (!ops.some(k => k.op === 'set' && k.id === j.id)) { j.x = i.x + a; j.z = i.z + b; j.y += i.y + i.h - old; }
   }
   const ids = p.items.filter(i => Object.hasOwn(CAT, i.t)).map(i => i.id), c = clean(p); c.items.forEach((i, k) => i.id = ids[k]); S.list[S.cur] = c;
   // Nudge anything that still collides to the nearest free place
-  let stuck = 0; for (const id of touched) { const i = find(id); if (!i) continue; const wall = CAT[i.t].wall; if (wall) { const r = ((Math.round(i.r / 90) * 90 + 180) % 360 + 360) % 360 - 180; i.r = r === -180 ? 180 : r; } place(i, i.x, i.z, wall ? 'wall' : 0); if (canSit(i)) { const y = surface(i); if (y) i.y = y; } }
+  let stuck = 0; for (const id of touched) { const i = find(id); if (!i) continue; const wall = CAT[i.t].wall; if (wall) { const r = ((Math.round(i.r / 90) * 90 + 180) % 360 + 360) % 360 - 180; i.r = r === -180 ? 180 : r; } place(i, i.x, i.z, wall ? 'wall' : 0); if (canSit(i) && !wall) { const h = host(i); if (h) { const r = i.r, own = ops.some(o => o.id === i.id && 'r' in o); onto(i, h, i.x, i.z); if (own) i.r = r; } else if (isTop(i) && ops.some(o => o.op === 'add' && o.t === i.t)) spot(i); } }
   for (const id of touched) { const i = find(id); if (!i || CAT[i.t].flat || i.t === 'bed') continue; if (problems().bad.includes(i) && !(canSit(i) && i.y > 0)) { const x = i.x, z = i.z, r = i.r; if (!seek(i, j => Math.hypot(j.x - x, j.z - z) + (j.r === r ? 0 : 25))) stuck++; } }
   tab = null; if (sel && !find(sel)) sel = null; commit(prev); rebuild(); $('panel').hidden = true; const now = problems().msg.filter(m => !was.has(m)); return now.length ? 'Uwaga: ' + now[0].charAt(0).toLowerCase() + now[0].slice(1) + '.' : '';
 }

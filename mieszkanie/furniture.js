@@ -3,7 +3,7 @@
 // All sizes are in centimetres. Item origin = centre of the footprint on the floor, back side towards -Z.
 import * as THREE from 'three';
 import { mergeGeometries } from './lib/BufferGeometryUtils.js';
-import { CLOTH, ART } from './assets.js?v=1.10';
+import { CLOTH, ART } from './assets.js?v=1.11';
 import { RoundedBoxGeometry } from './lib/RoundedBoxGeometry.js';
 
 /* ---------- procedural textures ---------- */
@@ -91,6 +91,7 @@ export function mat(kind, color = '#ffffff', extra) {
   if (kind === 'blind') Object.assign(o, { map: T.blind, roughness: .95, side: THREE.DoubleSide });
   if (kind === 'art') Object.assign(o, { map: T['art' + color.slice(-1)], color: new THREE.Color('#fff'), roughness: .25 });
   if (kind === 'shade') Object.assign(o, { roughness: .7, side: THREE.DoubleSide });
+  if (kind === 'glass') Object.assign(o, { roughness: .06, metalness: .1, transparent: true, opacity: .32, side: THREE.DoubleSide });
   if (kind === 'leaf') Object.assign(o, { roughness: .35, side: THREE.DoubleSide });
   if (kind === 'glow') m = new THREE.MeshBasicMaterial({ color: c.multiplyScalar(extra.k) });
   else if (kind === 'velvet') m = new THREE.MeshPhysicalMaterial({ ...o, map: T.fabric, bumpMap: T.fabricB, bumpScale: .8, roughness: .9, sheen: 1, sheenRoughness: .45, sheenColor: c.clone().lerp(new THREE.Color('#fff'), .35), side: THREE.DoubleSide });
@@ -158,6 +159,16 @@ export class Kit {
     for (let i = 0; i < q.length; i += 4) ix.push(q[i], q[i + 1], q[i + 2], q[i], q[i + 2], q[i + 3]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals();
     return this.add(g, material, x, y, z, rx, ry);
+  }
+  // Parts described as data: { s, x, y, z (centre), w, h, d, rx, ry, rz, c, m }, scaled to the item size
+  parts(list, scale, night) {
+    const D = Math.PI / 180, S = new THREE.Matrix4().makeScale(...scale);
+    for (const p of list) {
+      let g; const r = Math.min(p.r ?? .3, p.w / 2.05, p.h / 2.05, p.d / 2.05);
+      if (p.s === 'cyl') g = new THREE.CylinderGeometry(.5, .5, 1, 32).scale(p.w, p.h, p.d); else if (p.s === 'cone') g = new THREE.CylinderGeometry(.5 * (p.t ?? 0), .5, 1, 32).scale(p.w, p.h, p.d); else if (p.s === 'ball') g = new THREE.SphereGeometry(.5, 28, 18).scale(p.w, p.h, p.d); else if (p.s === 'ring') g = new THREE.TorusGeometry(.5 - .5 * (p.t ?? .15), .5 * (p.t ?? .15), 12, 36).rotateX(Math.PI / 2).scale(p.w, p.h / Math.max(.02, p.t ?? .15), p.d); else g = r > .04 ? new RoundedBoxGeometry(p.w, p.h, p.d, r > 1.5 ? 4 : 2, r) : new THREE.BoxGeometry(p.w, p.h, p.d);
+      g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D, p.ry * D, p.rz * D, 'YXZ')), new THREE.Vector3(1, 1, 1))).applyMatrix4(S);
+      this.add(g, p.m === 'glow' ? mat('glow', p.c, { k: night ? 1.6 : 1.1 }) : mat(p.m, p.c));
+    } return this;
   }
   handle(x, y, z, style, vertical) { // on a front that faces +Z
     if (style === 'bar') return this.box(x - (vertical ? .6 : 7), y - (vertical ? 12 : .6), z, vertical ? 1.2 : 14, vertical ? 24 : 1.2, 2.2, mat('metal', '#b08a48'), .4);
@@ -256,5 +267,28 @@ export const CAT = {
   board: { n: 'Deska do prasowania', g: 'Dodatki', w: 40, d: 14, h: 150, c: '#b9a5b4', f(k, it) { const h = new THREE.Shape(); h.moveTo(-17, 34); h.lineTo(-17, 118); h.quadraticCurveTo(-17, 124, -11, 124); h.lineTo(11, 124); h.quadraticCurveTo(17, 124, 17, 118); h.lineTo(17, 34); h.quadraticCurveTo(13, 8, 0, 8); h.quadraticCurveTo(-13, 8, -17, 34); const s = mat('plastic', '#17171a'), g = new THREE.ExtrudeGeometry(h, { depth: 2.5, bevelSize: .5, bevelThickness: .5 }); g.scale(1, it.h / 150, 1); k.add(g, mat('fabric', it.c), 0, 0, 1); for (const a of [-13, 13]) k.box(a - 1.1, 0, -4, 2.2, it.h, 2.2, s, .8); k.box(-14, it.h - 24, -3, 28, 22, 2.4, s, 2); } },
   vacuum: { n: 'Miotła i mata do jogi', g: 'Dodatki', w: 24, d: 16, h: 135, c: '#a8a23a', f(k, it) { const m = mat('matte', it.c), e = mat('matte', '#5d5a26'), r = mat('plastic', '#7a2a22'); k.cyl(-4, 0, 0, 7, 7, 61, m); for (const a of [2.4, 4.2, 6]) k.add(new THREE.TorusGeometry(a, .16, 5, 32), e, -4, 61.05, 0, Math.PI / 2); k.cyl(8, 14, 0, 1.2, 1.2, it.h - 14, r); k.box(5, 9, -7, 6, 5, 14, r, 1); k.box(5.4, 0, -7.5, 5.2, 9.5, 15, mat('fabric', '#2b2b2e'), .8); } }, // key kept for saved projects
 };
+CAT.laptop = { n: 'Laptop', g: 'Oświetlenie i sprzęt', w: 33, d: 30, h: 22, y: 75, c: '#b9bcc1', top: 1, f(k, it, night) {
+  const P = [], b = (x, y, z, w, h, d, c, m, o = {}) => P.push({ s: 'box', x, y, z, w, h, d, c, m, rx: 0, ry: 0, rz: 0, r: .05, ...o });
+  b(0, .8, 3.8, 33, 1.5, 22.4, it.c, 'metal', { r: .6 }); b(0, 1.52, .6, 28.6, .12, 11, '#1b1c1f', 'plastic'); b(0, 1.57, 11, 11.5, .06, 7, '#a4a7ac', 'metal');
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 13; j++) if (i < 4 || j < 3 || j > 8) b(-13 + j * 2.166, 1.66, -3.7 + i * 2.1, 1.9, .16, 1.8, '#33353a', 'plastic'); b(-1, 1.66, 4.7, 12.6, .16, 1.8, '#33353a', 'plastic');
+  // Lid leans back around the hinge
+  const a = -15, D = Math.PI / 180, lid = (x, u, v, w, h, d, c, m, o) => b(x, 1.5 + u * Math.cos(a * D) - v * Math.sin(a * D), -7.2 + u * Math.sin(a * D) + v * Math.cos(a * D), w, h, d, c, m, { rx: a, ...o });
+  lid(0, 10.4, 0, 33, 20.8, .7, it.c, 'metal', { r: .33 }); lid(0, 10.5, .36, 32, 19.8, .1, '#0c0d10', 'plastic'); lid(0, 10.7, .43, 30.6, 18, .06, '#4f7fb0', 'glow'); lid(0, 3.9, .47, 30.6, 4.4, .04, '#355b86', 'glow'); lid(-5, 12, .48, 15, 10.4, .04, '#eef2f6', 'glow'); lid(-5, 16.6, .51, 15, 1.2, .04, '#c4ced8', 'glow'); for (let i = 0; i < 4; i++) lid(-6.4 + (i % 2) * .6, 14.8 - i * 1.7, .52, 10 - i * 1.3, .6, .04, i ? '#8b98a6' : '#3f6ea0', 'glow'); lid(0, 2.6, .5, 11, 1.3, .04, '#dfe6ec', 'glow');
+  k.parts(P, [it.w / 33, it.h / 22, it.d / 30], night);
+} };
+CAT.monitor = { n: 'Monitor', g: 'Oświetlenie i sprzęt', w: 61, d: 20, h: 46, y: 75, c: '#1d1e21', top: 1, f(k, it, night) {
+  const b = (x, y, z, w, h, d, c, m, r = .3) => ({ s: 'box', x, y, z, w, h, d, c, m, rx: 0, ry: 0, rz: 0, r }); k.parts([b(0, .7, 0, 24, 1.4, 19, it.c, 'plastic', .6), b(0, 10, -4, 4.5, 19, 2, it.c, 'plastic'), b(0, 28.5, -1, 61, 35, 3, it.c, 'plastic', .8), b(0, 29, .56, 59.4, 32.6, .1, '#4f7fb0', 'glow', 0), b(0, 17, .63, 59.4, 8.6, .04, '#355b86', 'glow', 0), b(-10, 31, .64, 29, 19, .04, '#eef2f6', 'glow', 0), b(-10, 39.6, .68, 29, 1.8, .04, '#c4ced8', 'glow', 0), b(18, 31, .64, 15, 19, .04, '#dbe4ec', 'glow', 0)], [it.w / 61, it.h / 46, it.d / 20], night);
+} };
+// Object designed by the AI: a list of simple parts
+CAT.custom = { n: 'Własny przedmiot', hidden: 1, w: 30, d: 30, h: 30, c: '#cccccc', f(k, it, night) { const b = it.base || [it.w, it.h, it.d]; if (it.parts && it.parts.length) k.parts(it.parts, [it.w / b[0], it.h / b[1], it.d / b[2]], night); else k.box(-it.w / 2, 0, -it.d / 2, it.w, it.h, it.d, mat('matte', it.c)); } };
+const KINDS = ['matte', 'plastic', 'lacquer', 'metal', 'wood', 'fabric', 'velvet', 'glass', 'mirror', 'glow'], SHAPES = ['box', 'cyl', 'cone', 'ball', 'ring'];
+// Check part data from the AI, a link or storage; returns { parts, base:[w,h,d] } resting on the floor and centred
+export function cleanParts(list, keep) {
+  if (!Array.isArray(list)) return null; const n = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, r2 = v => Math.round(v * 100) / 100;
+  const parts = list.filter(p => p && typeof p === 'object').slice(0, 80).map(p => ({ s: SHAPES.includes(p.s) ? p.s : 'box', x: n(p.x, -200, 200, 0), y: n(p.y, -50, 300, 0), z: n(p.z, -200, 200, 0), w: n(p.w, .05, 300, 5), h: n(p.h, .05, 300, 5), d: n(p.d, .05, 300, 5), rx: n(p.rx, -360, 360, 0), ry: n(p.ry, -360, 360, 0), rz: n(p.rz, -360, 360, 0), c: /^#[0-9a-f]{6}$/i.test(p.c) ? p.c : '#cccccc', m: KINDS.includes(p.m) ? p.m : 'matte', ...(p.r !== undefined ? { r: n(p.r, 0, 20, .3) } : {}), ...(p.t !== undefined ? { t: n(p.t, 0, 1, .15) } : {}) }));
+  if (!parts.length) return null; if (Array.isArray(keep) && keep.length === 3 && keep.every(v => +v > 0 && +v < 400)) return { parts, base: keep.map(Number) };
+  const B = new THREE.Box3(), k = new Kit(); k.parts(parts, [1, 1, 1]); for (const l of k.m.values()) for (const g of l) { g.computeBoundingBox(); B.union(g.boundingBox); g.dispose(); }
+  const c = B.getCenter(new THREE.Vector3()), s = B.getSize(new THREE.Vector3()); for (const p of parts) { p.x = r2(p.x - c.x); p.y = r2(p.y - B.min.y); p.z = r2(p.z - c.z); } return { parts, base: [s.x, s.y, s.z].map(v => Math.max(.5, r2(v))) };
+}
 CAT.nightfloat.g = 'Spanie';
 export const COLORS = ['#efedea', '#dbd9d6', '#b8a68f', '#c9a67c', '#8a6242', '#1c2a5c', '#806b79', '#b9836a', '#8f9a86', '#cbbdab', '#8d8f93', '#26262a'];

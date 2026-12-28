@@ -32,10 +32,11 @@ A bed is the frame: mattress width + 6 and length + 16.
 A "drape" is a floor-to-ceiling curtain: its footprint is a storage niche whose front edge (away from the wall) carries the curtain. To hide furniture behind it, put the furniture back against the same wall INSIDE the drape's footprint and make the drape's d at least the furniture's d + 11. The room's "curtain" is different: those are the window curtains.
 
 ROOM: ${JSON.stringify(r)} (accent = wall behind the bed, wall = other walls, curtain null = none, lamp globe|paper|slat)
-ITEMS: ${JSON.stringify(p.items.map(i => ({ id: i.id, t: i.t, x: i.x, y: i.y, z: i.z, r: i.r, w: i.w, d: i.d, h: i.h, c: i.c, ...(i.set !== undefined ? { set: i.set } : {}), ...(i.bar ? { bar: 1 } : {}) })))}
+ITEMS: ${JSON.stringify(p.items.map(i => ({ id: i.id, t: i.t, x: i.x, y: i.y, z: i.z, r: i.r, w: i.w, d: i.d, h: i.h, c: i.c, ...(i.set !== undefined ? { set: i.set } : {}), ...(i.bar ? { bar: 1 } : {}), ...(i.name ? { name: i.name } : {}), ...(i.parts && i.id === sel ? { parts: i.parts } : {}) })))}
 SELECTED ITEM ID: ${sel || 'none'}
 KNOWN PROBLEMS: ${issues.join('; ') || 'none'}
-CATALOGUE type: Polish name, default w×d×h: ${Object.entries(cat).map(([k, c]) => `${k}: ${c.n} ${c.w}×${c.d}×${c.h}${c.wall ? ' (hangs on a wall, default y ' + (c.y || 0) + ')' : c.top ? ' (stands on furniture)' : ''}`).join('; ')}
+CATALOGUE type: Polish name, default w×d×h: ${Object.entries(cat).filter(([, c]) => !c.hidden).map(([k, c]) => `${k}: ${c.n} ${c.w}×${c.d}×${c.h}${c.wall ? ' (hangs on a wall, default y ' + (c.y || 0) + ')' : c.top ? ' (stands on furniture)' : ''}`).join('; ')}
+NOT IN THE CATALOGUE? Build it yourself with type "custom" instead of substituting something else: a list of simple parts that together clearly look like the real object at true size. Part: {"s":"box|cyl|cone|ball|ring","x":0,"y":5,"z":0,"w":10,"h":10,"d":10,"rx":0,"ry":0,"rz":0,"c":"#rrggbb","m":"matte|plastic|lacquer|metal|wood|fabric|velvet|glass|mirror|glow"}. x,y,z = CENTRE of the part in cm; y up from the object's bottom, +z = its front, -z = its back; w along x, h up, d along z; rotations in degrees; optional r = corner radius of a box, t = tube thickness 0-1 of a ring or top width 0-1 of a cone. Cylinders stand upright; use rx 90 to lay them front to back, rz 90 left to right. Use 8-40 parts and include the details that make it recognisable (legs, handles, buttons, screens, seams). Parts must touch each other. Generic designs only: no logos, brand names or known characters.
 Extra fields: bed "set" = bedding 0 grey, 1 plum, 2 navy, 3 clay; wardrobe/upper/dresser/nightstand "bar" = 1 brass bars, 0 black knobs; picture "art" 0 plain, 1 violet, 2 pink. Oak colour is #c9a67c, walnut #8a6242.
 
 EARLIER IN THIS CHAT: ${talk.slice(-6).map(t => `${t.who}: ${t.text}`).join(' | ') || 'nothing'}
@@ -46,6 +47,7 @@ Reply with only one JSON object:
 {"reply": "Polish answer", "ops": [ ... ]}
 Operations, only the fields that change:
 {"op":"add","t":"armchair","x":60,"z":250,"r":180,"c":"#b9836a"} (any of w,d,h,y,c,set,bar,art are optional)
+{"op":"add","t":"custom","name":"Wieża Hi-Fi","sit":true,"x":150,"z":290,"r":180,"parts":[...]} ("sit": true = stands on the furniture at that x,z, height is set automatically; false = stands on the floor). To redesign one, use "set" with new "parts".
 {"op":"set","id":3,"x":120,"c":"#1c2a5c"}
 {"op":"remove","id":7}
 {"op":"room","accent":"#94a08c","wall":"#f1eeea","floor":"#ffffff","curtain":"#ece4d9","lamp":"paper"}
