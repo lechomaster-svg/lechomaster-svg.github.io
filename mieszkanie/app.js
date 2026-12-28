@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.11 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.12 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.11';
-import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.11';
-import { run } from './commands.js?v=1.11';
-import * as AI from './ai.js?v=1.11';
-const VERSION = 'v1.11 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.12';
+import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.12';
+import { run } from './commands.js?v=1.12';
+import * as AI from './ai.js?v=1.12';
+const VERSION = 'v1.12 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -211,16 +211,20 @@ function askPassword(text, note) { waiting = text; const q = $('q'); q.value = '
 function endPassword() { const q = $('q'), t = waiting; waiting = null; q.type = 'text'; q.value = ''; q.placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; hints([]); tell(''); return t; }
 async function send() {
   const q = $('q'), v = q.value.trim(); if (busy) return busy.abort();
-  if (waiting) { if (!v) return; const t = endPassword(); if (v === 'anuluj') return; AI.setPassword(v); return wish(t); } if (!v) return hints(START);
+  if (waiting) { if (!v) return; const t = endPassword(); if (v === 'anuluj') return; AI.setPassword(v); return wish(t); } if (!v && !photo) return hints(AI.ready() ? START_AI : START);
   try {
+    if (photo) { if (await wish(v || 'Wstaw to do sypialni tam, gdzie będzie pasować.')) { q.value = ''; setPhoto(null); } q.blur(); return; }
     if (!AI.ready() || !WISH.test(v) && v.split(/\s+/).length <= 12) { const prev = snap(), at = S.cur, h = hist.length, r = command(v); if (r.ok || !AI.ready()) { q.value = ''; q.blur(); return; } if (at === S.cur && prev !== snap()) { S.list[S.cur] = JSON.parse(prev); hist.length = h; save(); rebuild(); } }
     await wish(v); if (!waiting) { q.value = ''; q.blur(); }
   } catch (x) { console.error(x); tell('Nie udało się wykonać tego polecenia. Napisz je inaczej.'); rebuild(); }
 }
+let photo = null, purl = '';
+function setPhoto(f) { photo = f || null; if (purl) URL.revokeObjectURL(purl); purl = f ? URL.createObjectURL(f) : ''; if (purl) $('picimg').src = purl; else $('picimg').removeAttribute('src'); $('pic').hidden = !f; $('file').value = ''; if (!waiting) $('q').placeholder = f ? 'np. przy oknie, szerokość 80 cm' : 'Napisz, czego chcesz, np. zrób przytulniej'; if (f) { hints([]); tell(''); } }
+$('cam').onclick = () => $('file').click(); $('picx').onclick = () => setPhoto(null); $('file').onchange = e => { const f = e.target.files[0]; if (f) setPhoto(f); };
 async function wish(text) {
   if (AI.needsPassword()) return askPassword(text);
-  const ctl = busy = new AbortController(), n = S.cur; $('go').textContent = 'Stop'; hints([]); tell('Claude projektuje…', 1);
-  try { const a = await AI.ask(text, P(), CAT, problems().msg, sel, ctl.signal); if (n !== S.cur) return tell('Zmieniono projekt, zanim Claude skończył. Nic nie zostało zmienione.'); const left = apply(a.ops); tell(a.reply + (left ? ' ' + left : '')); hints(a.ops.length ? ['cofnij'] : []); }
+  const ctl = busy = new AbortController(), n = S.cur; $('go').textContent = 'Stop'; hints([]); tell(photo ? 'Claude ogląda zdjęcie i odtwarza mebel. To może potrwać minutę lub dwie…' : 'Claude projektuje…', 1);
+  try { const a = await AI.ask(text, P(), CAT, problems().msg, sel, ctl.signal, photo); if (n !== S.cur) { tell('Zmieniono projekt, zanim Claude skończył. Nic nie zostało zmienione.'); return false; } const left = apply(a.ops); tell(a.reply + (left ? ' ' + left : '')); hints(a.ops.length ? ['cofnij'] : []); return a.ops.length > 0; }
   catch (e) { if (!e || !e.code) throw e; if (e.code === 'bad_password') { setTimeout(() => askPassword(text, AI.explain(e))); return; } tell(AI.explain(e)); }
   finally { busy = null; $('go').textContent = 'Zrób'; }
 }
@@ -273,6 +277,6 @@ function fromLink(s) { const m = String(s).match(/#p=([\w-]+)/); if (!m) return 
 /* ---------- start ---------- */
 try {
   if (/^#p=/.test(location.hash)) { if (!fromLink(location.hash)) setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); history.replaceState(null, '', location.pathname); }
-  AI.connect().then(ok => { $('ailink').hidden = ok || !!window.claude; if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
+  AI.connect().then(ok => { $('ailink').hidden = ok || !!window.claude; if (ok) AI.photos().then(l => { $('cam').hidden = !l; if (l && l.mediaTypes) $('file').accept = l.mediaTypes.join(','); }); if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
   await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, send, apply, P, select, get sel() { return sel; } };
 } catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Mieszkanie 3D v1.11 (2026-12-28) | Author: Marcin Lechowicz -->
+<!-- Mieszkanie 3D v1.12 (2026-12-28) | Author: Marcin Lechowicz -->
 <html lang="pl">
 <head>
 <meta charset="utf-8">
@@ -34,6 +34,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 .chips{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;background:var(--bg);scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}.chips button{flex:none}
 #cmd{background:var(--bg);padding:0 12px 8px}.ask{display:flex;gap:8px}.ask input{margin:0;flex:1}#say{font-size:15px;padding:2px 2px 8px}#hint{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}#hint button{flex:none;border-style:dashed}
+#pic{display:flex;gap:10px;align-items:center;padding-bottom:8px;font-size:14px;color:var(--soft)}#pic span{flex:1}#pic img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none}#pic button{flex:none;color:var(--ink)}#cam{display:grid;place-items:center}
 #say.busy{color:var(--soft)}
 body.kb .chips,body.kb nav,body.kb #panel{display:none}body.kb #cmd{padding-top:8px}
 nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:var(--bg);padding:0 12px calc(10px + var(--b))}nav button{padding:6px 4px}
@@ -59,9 +60,9 @@ input[type=color]{width:44px;height:44px;border:1px solid #a9a1a6;border-radius:
 <div id="mid">
 <div id="stage"><div id="load">Wczytuję model…</div><div id="warn" hidden role="status"></div><div id="ver"></div><a id="ailink" href="https://claude.ai/artifact/RWbkRkeZcCag3aK3MDN847" hidden>Wersja z AI</a><div id="toast" hidden role="status"></div></div>
 <div id="side"><div class="chips" id="views"></div><section id="panel" hidden></section>
-<form id="cmd" autocomplete="off"><div id="say" role="status" hidden></div><div id="hint" class="row" hidden></div><div class="ask"><input type="text" id="q" maxlength="300" enterkeyhint="send" autocapitalize="off" aria-label="Napisz, co zmienić" placeholder="Napisz, co zmienić, np. dodaj fotel"><button type="button" class="pri" id="go">Zrób</button></div></form>
+<form id="cmd" autocomplete="off"><div id="say" role="status" hidden></div><div id="hint" class="row" hidden></div><div id="pic" hidden><img id="picimg" alt="Wybrane zdjęcie"><span>Napisz, gdzie to postawić, i podaj wymiary, jeśli je znasz.</span><button type="button" id="picx">Usuń zdjęcie</button></div><div class="ask"><button type="button" class="ic" id="cam" aria-label="Dodaj zdjęcie mebla" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.500a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg></button><input type="file" id="file" accept="image/*" hidden><input type="text" id="q" maxlength="300" enterkeyhint="send" autocapitalize="off" aria-label="Napisz, co zmienić" placeholder="Napisz, co zmienić, np. dodaj fotel"><button type="button" class="pri" id="go">Zrób</button></div></form>
 <nav><button class="pri" data-p="add">Dodaj mebel</button><button data-p="room">Pokój</button><button data-p="more">Projekt</button></nav></div>
 </div>
-<script type="module" src="app.js?v=1.11"></script>
+<script type="module" src="app.js?v=1.12"></script>
 <noscript>Aplikacja wymaga JavaScript.</noscript>
 </body></html>
