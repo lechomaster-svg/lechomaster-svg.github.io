@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.7 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.8 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.7';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.7';
-import { run } from './commands.js?v=1.7';
-import * as AI from './ai.js?v=1.7';
-const VERSION = 'v1.7 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.8';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.8';
+import { run } from './commands.js?v=1.8';
+import * as AI from './ai.js?v=1.8';
+const VERSION = 'v1.8 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -71,7 +71,7 @@ function problems() {
   const L = P().items, R = P().room, bad = new Set(), msg = [], nm = i => CAT[i.t].n, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
   for (let a = 0; a < L.length; a++) { const i = L[a]; if (!solid(i)) continue;
     for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && clash(i, j, zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
-    if (vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
+    if (i.t !== 'vacuum' && vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
     if (i.y + i.h > 95 && i.y < 220 && hit(zc[a], [[0, (R.D - 150) / 2], [12, (R.D - 150) / 2], [12, (R.D + 150) / 2], [0, (R.D + 150) / 2]], 3)) { bad.add(i); msg.push(`${nm(i)} zasłania okno`); }
     if (i.y + i.h > R.H + .5) { bad.add(i); msg.push(`${nm(i)} nie mieści się pod sufitem`); }
   }

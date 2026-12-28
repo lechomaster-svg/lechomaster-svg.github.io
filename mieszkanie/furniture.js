@@ -3,7 +3,7 @@
 // All sizes are in centimetres. Item origin = centre of the footprint on the floor, back side towards -Z.
 import * as THREE from 'three';
 import { mergeGeometries } from './lib/BufferGeometryUtils.js';
-import { CLOTH, ART } from './assets.js?v=1.7';
+import { CLOTH, ART } from './assets.js?v=1.8';
 import { RoundedBoxGeometry } from './lib/RoundedBoxGeometry.js';
 
 /* ---------- procedural textures ---------- */
