@@ -184,7 +184,7 @@ const DARK = () => mat('matte', '#2a2624');
 const style = it => it.bar ? 'bar' : 'knob';
 
 export const CAT = {
-  bed: { n: 'Łóżko', g: 'Spanie', w: 170, d: 212, h: 106, c: '#1c2a5c', set: 1, f(k, it) {
+  bed: { n: 'Łóżko', g: 'Spanie', w: 166, d: 216, h: 101, c: '#1c2a5c', set: 1, f(k, it) {
     const { w, d, h } = it, S = [['#cfcacb', '#a59ca1', '#a59ca1', null], ['#d9d1d2', '#806b79', '#ba8f3b', '#7d6875'], ['#ddd5c8', '#2b3a68', '#c5b49c', '#2d3c6c'], ['#e4dccf', '#b9836a', '#8f9a86', '#b5866d']][it.set] , f = mat('velvet', it.c), sx = w / 170, sz = d / 212, z0 = -d / 2;
     k.box(-w / 2, 3, z0 + 5, w, 38, d - 7, f, 2.5); k.box(-w / 2 - 1, 0, z0, w + 2, h, 11, f, 3); for (const a of [-1, 1]) k.box(a * (w / 2 - 12) - 3, 0, d / 2 - 20, 6, 4, 6, DARK());
     k.box(-w / 2 + 3, 36, z0 + 10, w - 6, 24, d - 13, mat('fabric', '#eeeae5'), 6);
@@ -202,7 +202,7 @@ export const CAT = {
     const { w, d, h } = it, m = body(it.c), x = -w / 2; k.box(x, 0, -d / 2, w, h, d - 2, m, .4, 0); for (const j of [0, 1]) k.box(x + .2, j * h / 2 + .4, d / 2 - 2.2, w - .4, h / 2 - .8, 2, m, .3, 0);
   } },
   wardrobe: { n: 'Szafa', g: 'Przechowywanie', w: 100, d: 60, h: 220, c: '#dbd9d6', f(k, it) {
-    const { w, d, h } = it, m = body(it.c), n = Math.max(1, Math.round(w / 46)); k.box(-w / 2, 8, -d / 2, w, h - 8, d - 2, m, .2); k.box(-w / 2 + 1, 0, -d / 2, w - 2, 8, d - 6, m); k.box(-w / 2 + .3, 8.3, d / 2 - 2.4, w - .6, h - 9, .5, DARK(), 0); doors(k, -w / 2, 8, d / 2 - 1.8, w, h - 8, n, m, style(it));
+    const { w, d, h } = it, m = body(it.c), n = Math.max(1, Math.round(w / 46)); k.box(-w / 2, 8, -d / 2, w, h - 8, d - 2, m, .2); k.box(-w / 2 + 1, 0, -d / 2, w - 2, 8, d - 6, m); k.box(-w / 2 + .3, 8.3, d / 2 - 2.4, w - .6, h - 9, .5, DARK(), 0); for (const a of [-w / 2, w / 2 - 2]) k.box(a, 0, -d / 2, 2, h, d, m, .15, 1); doors(k, -w / 2 + 2, 8, d / 2 - 1.8, w - 4, h - 8, n, m, style(it));
   } },
   upper: { n: 'Szafki górne', g: 'Przechowywanie', w: 120, d: 38, h: 65, y: 195, c: '#dbd9d6', wall: 1, f(k, it) {
     const { w, d, h } = it, m = body(it.c); k.box(-w / 2, 0, -d / 2, w, h, d - 2, m, .15); k.box(-w / 2 + .3, .3, d / 2 - 2.4, w - .6, h - .6, .5, DARK(), 0); doors(k, -w / 2, 0, d / 2 - 1.8, w, h, Math.max(1, Math.round(w / 61)), m, style(it), 1);

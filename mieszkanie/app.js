@@ -1,8 +1,8 @@
-// Mieszkanie 3D v1.1 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.2 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
 import { Engine } from './engine.js';
 import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js';
-const VERSION = 'v1.1 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+const VERSION = 'v1.2 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
 
@@ -10,16 +10,18 @@ const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']
 let uid = 1;
 const mk = (t, x, z, r = 0, o = {}) => { const c = CAT[t]; return { id: uid++, t, x, z, r, w: c.w, d: c.d, h: c.h, y: c.y || 0, c: c.c, ...(c.set !== undefined ? { set: c.set } : {}), ...(c.art ? { art: 1 } : {}), ...o }; };
 const NAMES = ['Teraz', 'Odświeżenie', 'Zabudowa', 'Lekko'];
-function preset(v) {
-  uid = 1; const W = 366, D = 315, H = 260, X = W - 60, b = v === 2 ? 3 : 0, wide = v > 1, bx = wide ? 153 : 143, n1 = wide ? 41.5 : 31.5, n2 = wide ? 264.5 : 254.5, bar = wide ? 1 : 0, F = ['#dbd9d6', '#dbd9d6', '#b8a68f', '#e4dbcd'][v], L = [];
+// Measured: 64 + bed + 76 + 60 (wardrobe) = 366 -> bed frame 166; 315 - 51 - 48 = 216 long
+const M = { bw: 166, bl: 216, bh: 101, left: 64, shelf: 43, ward: 182, vac: 239 }, M0 = { bw: 170, bl: 212, bh: 106, left: 58, shelf: 40, ward: 180, vac: 233 }; // M0 = old estimates
+function preset(v, m = M) {
+  uid = 1; const W = 366, D = 315, H = 260, X = W - 60, b = v === 2 ? 3 : 0, wide = v > 1, bw = v === 3 ? 170 : m.bw, bx = wide ? 153 : m.left + m.bw / 2, n1 = bx - bw / 2 - 26.5, n2 = bx + bw / 2 + 26.5, bar = wide ? 1 : 0, F = ['#dbd9d6', '#dbd9d6', '#b8a68f', '#e4dbcd'][v], L = [];
   const room = { W, D, H, wall: ['#dcd9d4', '#e2ddd8', '#e2dace', '#ece6dc'][v], accent: ['#dcd9d4', '#8a7480', '#b7a58e', '#c29c86'][v], floor: '#ffffff', curtain: [null, '#ad99a7', '#cbbdab', '#ece4d9'][v], lamp: v === 3 ? 'paper' : 'globe', door: v ? 90 : 68 };
-  L.push(mk('bed', bx, b + (v === 3 ? 102.5 : 106), 0, { set: v, c: v === 3 ? '#cdbca7' : '#1c2a5c', d: v === 3 ? 205 : 212, h: v === 3 ? 98 : 106 }));
+  L.push(mk('bed', bx, b + (v === 3 ? 102.5 : m.bl / 2), 0, { w: bw, set: v, c: v === 3 ? '#cdbca7' : '#1c2a5c', d: v === 3 ? 205 : m.bl, h: v === 3 ? 98 : m.bh }));
   for (const x of [n1, n2]) L.push(wide ? mk('nightfloat', x, b + 18, 0, { c: v === 2 ? '#c9a67c' : F }) : mk('nightstand', x, 20));
   if (v < 3) L.push(mk('upper', X / 2, 19, 0, { w: X, c: F, bar }));
-  L.push(v === 3 ? mk('wardrobe', W - 30, 20, -90, { w: 40, h: 258, c: F, bar }) : mk('bookcase', W - 30, 20, -90, { w: 40, d: 60, h: 194.8, c: F }));
-  L.push(mk('wardrobe', W - 30, 130, -90, { w: 180, h: 258, c: F, bar }));
+  L.push(v === 3 ? mk('wardrobe', W - 30, m.shelf / 2, -90, { w: m.shelf, h: 258, c: F, bar }) : mk('bookcase', W - 30, m.shelf / 2, -90, { w: m.shelf, d: 60, h: 194.8, c: F }));
+  L.push(mk('wardrobe', W - 30, m.shelf + m.ward / 2, -90, { w: m.ward, h: 258, c: F, bar }));
   if (v < 3) L.push(mk('dresser', 165, D - (v === 2 ? 17.5 : 25.5), 180, { w: v === 2 ? 160 : 162, d: v === 2 ? 35 : 51, bar, top: v === 2 ? 1 : 0 })); else L.push(mk('console', 165, D - 12.5, 180, { w: 160, c: F }));
-  if (v === 0) L.push(mk('board', 42, D - 24, 165), mk('vacuum', W - 13, 233, -90), mk('tablelamp', n2, 20), mk('picture', 1.3, 30, 90, { w: 30, h: 32, y: 158, c: '#5c4230', art: 0 }), mk('picture', 1.3, 41, 90, { w: 21, h: 36, y: 114, c: '#26262a', art: 0 }), mk('picture', 1.3, 22, 90, { w: 13, h: 20, y: 124, c: '#5c4230', art: 0 }));
+  if (v === 0) L.push(mk('board', 42, D - 24, 165), mk('vacuum', W - 13, m.vac, -90), mk('tablelamp', n2, 20), mk('picture', 1.3, 30, 90, { w: 30, h: 32, y: 158, c: '#5c4230', art: 0 }), mk('picture', 1.3, 41, 90, { w: 21, h: 36, y: 114, c: '#26262a', art: 0 }), mk('picture', 1.3, 22, 90, { w: 13, h: 20, y: 124, c: '#5c4230', art: 0 }));
   if (v === 1) L.push(mk('drape', 35, D - 24, 180, { c: '#ad99a7' }));
   if (wide) L.push(mk('wardrobe', 32, D - 25, 180, { w: 60, d: 50, h: 258, c: F, bar }));
   if (v === 2) L.push(mk('panel', X / 2, 1.5, 0, { w: X }));
@@ -30,7 +32,7 @@ function preset(v) {
   return { name: NAMES[v], room, items: L };
 }
 /* ---------- state, history, storage ---------- */
-let S = { cur: 0, list: [0, 1, 2, 3].map(preset) }, sel = null, night = false, tab = null, hist = [], fut = [], dims = false, view = 'all';
+let S = { cur: 0, list: [0, 1, 2, 3].map(v => preset(v)) }, sel = null, night = false, tab = null, hist = [], fut = [], dims = false, view = 'all';
 const num = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
 function clean(p) { // validate anything that comes from storage, a file or a link
   if (!p || !p.room || !Array.isArray(p.items)) return null; const r = p.room, q = preset(1).room;
@@ -40,6 +42,8 @@ function clean(p) { // validate anything that comes from storage, a file or a li
 try { const o = JSON.parse(localStorage.getItem(KEY)); const l = o && o.list.map(clean).filter(Boolean); if (l && l.length) S = { cur: num(o.cur, 0, l.length - 1, 0), list: l }; } catch (e) { /* first visit or storage blocked */ }
 // Measured sizes replace the old estimates in projects that are already saved in this browser
 for (const p of S.list) for (const i of p.items) if (i.t === 'dresser' && i.w === 160 && i.d === 50) { const a = i.r * Math.PI / 180; i.w = 162; i.d = 51; i.x += Math.sin(a) / 2; i.z += Math.cos(a) / 2; }
+{ const old = [0, 1, 2, 3].map(v => preset(v, M0).items), now = [0, 1, 2, 3].map(v => preset(v).items), G = ['x', 'z', 'w', 'd', 'h', 'y', 'r'];
+  S.list.forEach((p, n) => { for (const i of p.items) for (const v of n < 4 ? [n] : [0, 1, 2, 3]) { const k = old[v].findIndex(j => j.id === i.id && j.t === i.t && G.every(g => Math.abs(j[g] - i[g]) < .11)); if (k >= 0) { for (const g of G) i[g] = now[v][k][g]; break; } } }); }
 const P = () => S.list[S.cur], find = id => P().items.find(i => i.id === id);
 let storageOk = true;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; } catch (e) { if (storageOk) toast('Przeglądarka nie pozwala zapisać projektu. Użyj „Kopiuj projekt”.'); storageOk = false; } }
