@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.9 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.10 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.9';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.9';
-import { run } from './commands.js?v=1.9';
-import * as AI from './ai.js?v=1.9';
-const VERSION = 'v1.9 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.10';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.10';
+import { run } from './commands.js?v=1.10';
+import * as AI from './ai.js?v=1.10';
+const VERSION = 'v1.10 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -265,6 +265,6 @@ function fromLink(s) { const m = String(s).match(/#p=([\w-]+)/); if (!m) return 
 /* ---------- start ---------- */
 try {
   if (/^#p=/.test(location.hash)) { if (!fromLink(location.hash)) setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); history.replaceState(null, '', location.pathname); }
-  AI.connect().then(ok => { if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
+  AI.connect().then(ok => { $('ailink').hidden = ok || !!window.claude; if (ok) $('q').placeholder = 'Napisz, czego chcesz, np. zrób przytulniej'; });
   await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, send, apply, P, select, get sel() { return sel; } };
 } catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }
