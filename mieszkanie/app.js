@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.13 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.14 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.13';
-import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.13';
-import { run } from './commands.js?v=1.13';
-import * as AI from './ai.js?v=1.13';
-const VERSION = 'v1.13 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.14';
+import { CAT, COLORS, T, makeTextures, loadCloth, cleanParts } from './furniture.js?v=1.14';
+import { run } from './commands.js?v=1.14';
+import * as AI from './ai.js?v=1.14';
+const VERSION = 'v1.14 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -103,12 +103,15 @@ const canSit = i => isTop(i) || (i.t === 'plant' && i.h < 70);
 /* ---------- UI ---------- */
 let tt; function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3200); }
 const VIEWS = [['all', 'Całość'], ['top', 'Z góry'], ['door', 'Od drzwi'], ['bed', 'Z łóżka'], ['win', 'Od okna']];
-function refresh() {
+// Outline and distances show while a piece is being handled and disappear shortly after
+let lineTimer; const LINES_MS = 2500;
+function refresh(quiet) {
+  clearTimeout(lineTimer); if (sel && !quiet) lineTimer = setTimeout(function hide() { if (E.busy) lineTimer = setTimeout(hide, LINES_MS); else refresh(true); }, LINES_MS);
   const p = problems(), i = sel && find(sel), w = $('warn'), R = P().room;
   const shown = i ? p.msg.filter(m => m.toLowerCase().includes(nameOf(i).toLowerCase())) : p.msg; w.hidden = !shown.length; w.textContent = shown.length ? shown[0] + (shown.length > 1 ? ` (+${shown.length - 1})` : '') : '';
   const D = []; if (i) { const [ex, ez] = E.ext(i), y = Math.max(2, i.y + 1), r = v => Math.round(v) + ' cm'; if (!(CAT[i.t].wall && Math.abs(i.r) === 90)) { D.push([0, y, i.z, i.x - ex, y, i.z, r(i.x - ex)], [i.x + ex, y, i.z, R.W, y, i.z, r(R.W - i.x - ex)]); } if (!(CAT[i.t].wall && i.r % 180 === 0)) { D.push([i.x, y, 0, i.x, y, i.z - ez, r(i.z - ez)], [i.x, y, i.z + ez, i.x, y, R.D, r(R.D - i.z - ez)]); } }
   if (dims && !i) { const b = P().items.find(j => j.t === 'bed'); if (b) { const [ex, ez] = E.ext(b), near = (ax) => { let m = ax ? R.D : R.W; for (const j of P().items) if (j !== b && solid(j) && j.y < 60 && !CAT[j.t].top) { const f = E.ext(j); if (ax ? Math.abs(j.x - b.x) < ex + f[0] - 5 && j.z > b.z : Math.abs(j.z - b.z) < ez * .6 + f[1] && j.x > b.x && j.z + f[1] > b.z) m = Math.min(m, ax ? j.z - f[1] : j.x - f[0]); } return m; }, zz = near(1), xx = near(0), r = v => Math.round(v) + ' cm'; if (zz - b.z - ez > 3) D.push([b.x, 66, b.z + ez, b.x, 66, zz, r(zz - b.z - ez)]); if (xx - b.x - ex > 3) D.push([b.x + ex, 66, b.z + 20, xx, 66, b.z + 20, r(xx - b.x - ex)]); D.push([0, 66, b.z + 20, b.x - ex, 66, b.z + 20, r(b.x - ex)]); } }
-  E.overlay(i, p.bad.filter(j => i || !(S.cur === 0 && j.t === 'vacuum')), D, dims);
+  E.overlay(quiet ? null : i, p.bad.filter(j => i || !(S.cur === 0 && j.t === 'vacuum')), quiet && i ? [] : D, dims);
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('night').setAttribute('aria-pressed', night);
   $('design').innerHTML = S.list.map((d, n) => `<option value="${n}"${n === S.cur ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
   $('views').innerHTML = VIEWS.map(v => `<button data-v="${v[0]}" aria-pressed="${view === v[0]}">${v[1]}</button>`).join('') + `<button id="dm" aria-pressed="${dims}">Wymiary</button>`;
@@ -273,7 +276,7 @@ function pointers(cv) {
     i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); refresh();
   });
   const finish = () => { E.O.enabled = true; E.busy = false; if (down && down.drag && down.moved) { E.env = true; E.relamp = true; E.dirty(); commit(before); panel(); } };
-  const up = e => { pts.delete(e.pointerId); if (!down) { E.O.enabled = true; E.busy = false; return; } if (!down.moved && e.type === 'pointerup') { if (down.id !== sel) select(down.id); if (!down.id && tab) { tab = null; panel(); refresh(); } } finish(); down = null; };
+  const up = e => { pts.delete(e.pointerId); if (!down) { E.O.enabled = true; E.busy = false; return; } if (!down.moved && e.type === 'pointerup') { if (down.id !== sel) select(down.id); else if (down.id) { panel(); refresh(); } if (!down.id && tab) { tab = null; panel(); refresh(); } } finish(); down = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
 addEventListener('keydown', e => { if (/INPUT|SELECT/.test(document.activeElement.tagName)) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(fut, hist) : step(hist, fut); } const i = sel && find(sel); if (!i) return; if (e.key === 'Delete' || e.key === 'Backspace') $('panel').querySelector('[data-a=del]')?.click(); if (e.key === 'Escape') select(null); const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; change(j => place(j, j.x + m[0] * k, j.z + m[1] * k, CAT[j.t].wall ? 'wall' : 0), false); } });
