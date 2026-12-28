@@ -1,10 +1,11 @@
-// Mieszkanie 3D v1.3 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.4 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js';
-const VERSION = 'v1.3 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.4';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.4';
+const VERSION = 'v1.4 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
-const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
+const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---------- starting designs (room sizes taken from the floor plan) ---------- */
 let uid = 1;
