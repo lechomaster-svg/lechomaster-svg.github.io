@@ -1,8 +1,9 @@
-// Mieszkanie 3D v1.4 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.5 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.4';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.4';
-const VERSION = 'v1.4 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.5';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.5';
+import { run } from './commands.js?v=1.5';
+const VERSION = 'v1.5 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -126,7 +127,8 @@ $('undo').onclick = () => step(hist, fut); $('redo').onclick = () => step(fut, h
 $('night').onclick = () => { night = !night; rebuild(); };
 $('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'dm') { dims = !dims; if (dims) { sel = null; view = 'top'; E.go('top'); panel(); } } else { view = b.dataset.v; E.go(view); } refresh(); };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = null; tab = tab === b.dataset.p ? null : b.dataset.p; panel(); $('panel').scrollTop = 0; refresh(); };
-const roomSet = f => { const b = snap(), o = { ...P().room }; f(P().room); const n = P().room; E.setRoom(n, night); for (const i of P().items) { const [ex, ez] = E.ext(i); if (n.D !== o.D && (Math.abs(i.r) === 180 || i.z + ez > o.D - 30 && i.z > o.D * .6)) i.z += n.D - o.D; if (n.W !== o.W && (i.r === -90 || i.x + ex > o.W - 30 && i.x > o.W * .6)) i.x += n.W - o.W; if (CAT[i.t].wall) place(i, i.x, i.z, 'wall'); else place(i, i.x, i.z); E.move(i); } E.relamp = true; commit(b); panel(); };
+const roomApply = f => { const o = { ...P().room }; f(P().room); const n = P().room; E.setRoom(n, night); for (const i of P().items) { const [ex, ez] = E.ext(i); if (n.D !== o.D && (Math.abs(i.r) === 180 || i.z + ez > o.D - 30 && i.z > o.D * .6)) i.z += n.D - o.D; if (n.W !== o.W && (i.r === -90 || i.x + ex > o.W - 30 && i.x > o.W * .6)) i.x += n.W - o.W; if (CAT[i.t].wall) place(i, i.x, i.z, 'wall'); else place(i, i.x, i.z); E.move(i); } E.relamp = true; };
+const roomSet = f => { const b = snap(); roomApply(f); commit(b); panel(); };
 let resetArm = 0;
 $('panel').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, i = sel && find(sel);
@@ -165,6 +167,35 @@ $('panel').onchange = e => {
   if (t.id === 'px') change(j => { const w = CAT[j.t].wall; place(j, v + ex, j.z, w ? 'wall' : 0); }, false); else if (t.id === 'pz') change(j => place(j, j.x, v + ez, CAT[j.t].wall ? 'wall' : 0), false); else if (t.id === 'y') change(j => j.y = v, false);
   else change(j => { const back = j.d; j[t.id] = v; if (t.id === 'd') { const a = j.r * Math.PI / 180, q = (v - back) / 2; j.x += Math.sin(a) * q; j.z += Math.cos(a) * q; } place(j, j.x, j.z, CAT[j.t].wall ? 'wall' : 0); });
 };
+/* ---------- typed commands ---------- */
+function seek(n, cost) { // best free place for an item; cost(item) is lower where it should stand
+  const R = P().room, c = CAT[n.t], keep = [n.x, n.z, n.r, n.y], door = [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], L = P().items.filter(j => j !== n && solid(j) && !riders(n).includes(j)).map(j => [j, corners(j)]); let best = null, bc = 1e9;
+  if (c.top && !cost) return spot(n) !== false; const lift = canSit(n) && n.y > 0; if (lift) n.y = 0;
+  const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (!c.flat && (L.some(([j, q]) => vert(n, j) && hit(k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
+  if (c.flat) { n.r = 0; for (let z = 0; z <= R.D; z += 10) for (let x = 0; x <= R.W; x += 10) { place(n, x, z); if (!cost) { place(n, R.W / 2, R.D / 2); best = [n.x, n.z, 0]; break; } test(); } }
+  else if (c.wall) for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2 + .1; u += 5) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); test(); }
+  else for (let z = 0; z <= R.D + 9; z += 10) for (let x = 0; x <= R.W + 9; x += 10) for (const r of [180, 90, 0, -90]) { n.r = r; place(n, x, z); test(); }
+  if (best) { [n.x, n.z, n.r] = best; return true; } [n.x, n.z, n.r, n.y] = keep; return false;
+}
+function command(text) {
+  const prev = snap(), at = S.cur; let hop = false; const id = sel;
+  const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, riders, roomApply,
+    make: (t, src) => ({ ...(src ? clone(src) : mk(t, P().room.W / 2, P().room.D / 2)), id: Math.max(0, ...P().items.map(j => j.id)) + 1 }), commitItem: i => { P().items.push(i); E.setItem(i); }, remove: i => { P().items = P().items.filter(j => j !== i); E.drop(i.id); if (sel === i.id) sel = null; },
+    update: i => E.setItem(i), moved: i => { i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); E.env = E.relamp = true; }, select: i => { sel = i; tab = null; }, undo: () => { hop = true; const n = hist.length; step(hist, fut); return n > 0; }, redo: () => { hop = true; const n = fut.length; step(fut, hist); return n > 0; },
+    night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });
+  if (hop || at !== S.cur) refresh(); else commit(prev);
+  // Keep the model visible after a command; the item panel opens on tap
+  if (sel !== id || !sel) tab = null; $('panel').hidden = true; const s = $('say'); s.textContent = r.say; s.hidden = false; hints(r.chips); return r;
+}
+const START = ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa', 'zamień komodę na konsolę', 'cofnij'];
+function hints(l) { const h = $('hint'); h.replaceChildren(...l.map(x => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x; return b; })); h.hidden = !l.length; }
+$('cmd').onsubmit = e => { e.preventDefault(); const q = $('q'), v = q.value.trim(); if (!v) return hints(START); try { command(v); q.value = ''; q.blur(); } catch (x) { console.error(x); $('say').textContent = 'Nie udało się wykonać tego polecenia. Napisz je inaczej.'; $('say').hidden = false; rebuild(); } };
+$('hint').onpointerdown = e => e.preventDefault();
+$('hint').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.textContent; $('cmd').requestSubmit(); } };
+$('q').onfocus = () => { if ($('hint').hidden) hints(START); };
+// Shrink the app to the area above the on-screen keyboard
+if (window.visualViewport && matchMedia('(pointer:coarse)').matches) { const f = () => { const v = visualViewport, k = document.activeElement === $('q') && innerHeight - v.height > 120; document.body.classList.toggle('kb', k); document.body.style.height = k ? v.height + 'px' : ''; if (k) scrollTo(0, 0); }; visualViewport.addEventListener('resize', f); $('q').addEventListener('blur', () => setTimeout(f, 60)); }
+
 function image() { E.pause = true; E.oroot.visible = false; for (let k = E.n; k < 72; k++) E.frame(); E.n = 71; E.frame(); E.R.domElement.toBlob(async b => { E.oroot.visible = true; E.pause = false; E.dirty(); const f = new File([b], 'sypialnia.png', { type: 'image/png' }); try { if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }); } catch (x) { if (x.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png'); }
 
 /* ---------- touch and mouse on the model ---------- */
@@ -190,5 +221,5 @@ addEventListener('keydown', e => { if (/INPUT|SELECT/.test(document.activeElemen
 /* ---------- start ---------- */
 try {
   const m = location.hash.match(/^#p=([\w-]+)$/); if (m) { try { const p = clean(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))); if (p) { p.name = (p.name + ' – z linku').slice(0, 40); S.list.push(p); S.cur = S.list.length - 1; save(); } } catch (x) { setTimeout(() => toast('Ten link do projektu jest uszkodzony'), 500); } history.replaceState(null, '', location.pathname); }
-  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, P, select, get sel() { return sel; } };
+  await new Promise(r => setTimeout(r, 30)); makeTextures(); await loadCloth(); E = new Engine($('stage')); T.onload = () => E.dirty(); $('load').remove(); rebuild(); E.go('all'); pointers(E.R.domElement); window.app3d = { E, S, command, problems, P, select, get sel() { return sel; } };
 } catch (e) { console.error(e); const l = $('load'); if (l) l.textContent = 'Nie udało się uruchomić modelu 3D. Odśwież stronę albo otwórz ją w innej przeglądarce.'; }
