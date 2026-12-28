@@ -6,7 +6,7 @@ const strip = s => s.toLowerCase().replace(/beż/g, 'bezow').replace(/ł/g, 'l')
 // Furniture words, checked in this order; a longer phrase wins over a shorter one at the same place
 const NOUNS = [
   ['nightfloat', /(wiszac\w* (szafk|stolik)\w* nocn\w*|(szafk|stolik)\w* nocn\w* wiszac\w*)/], ['nightstand', /((szafk|stolik)\w* nocn\w*|nocn\w* (szafk|stolik)\w*)/],
-  ['upper', /(szafk\w* (gorn\w*|nad lozk\w*)|gorn\w* szafk\w*)/], ['drape', /schow\w*/], ['board', /desk\w* do pras\w*|\bdesk(a|e|i)\b/], ['vacuum', /miotl\w*|\bmat(a|e|y) do jogi|\bmat(a|e|y)\b/],
+  ['upper', /(szafk\w* (gorn\w*|nad lozk\w*)|gorn\w* szafk\w*)/], ['drape', /schow(ek|k)\w*/], ['board', /desk\w* do pras\w*|\bdesk(a|e|i)\b/], ['vacuum', /miotl\w*|\bmat(a|e|y) do jogi|\bmat(a|e|y)\b/],
   ['floorlamp', /lamp\w* (stojac|podlogow)\w*/], ['tablelamp', /lamp\w* (stolow|nocn)\w*|lampk\w*/], ['sconce', /kinkiet\w*/], ['led', /(pas\w* )?\bled\w*/], ['projector', /projektor\w*|rzutnik\w*/], ['tv', /telewizor\w*|\btv\b/],
   ['bed', /lozk\w*|lozek/], ['wardrobe', /szaf(a|y|e|ie|om)?\b( gospodarcz\w*)?/], ['dresser', /komod\w*/], ['console', /konsol\w*/], ['bookcase', /regal\w*|polk(a|i|e)\b/], ['desk', /biur\w*/], ['chair', /krzes\w*/], ['armchair', /fotel\w*/], ['bench', /lawk\w*|lawecz\w*/], ['pouf', /puf\w*/],
   ['rug', /dywan\w*/], ['plant', /roslin\w*|kwiat\w*|zamiokulkas\w*/], ['picture', /obraz\w*|plakat\w*|ramk\w*/], ['mirror', /lustr\w*|luster/], ['panel', /panel\w*/]];
@@ -37,7 +37,7 @@ function sizes(t, type) {
 }
 /* ---------- parser helpers ---------- */
 function nouns(t) { const L = []; for (const [type, re] of NOUNS) for (const m of t.matchAll(new RegExp(re.source, 'g'))) L.push({ type, at: m.index, end: m.index + m[0].length, word: m[0] }); L.sort((a, b) => a.at - b.at || b.end - a.end); const out = []; for (const n of L) if (!out.some(o => n.at < o.end && n.end > o.at)) out.push(n); return out; }
-const VERB = { add: /\b(dodaj|dodac|wstaw|postaw|dostaw|dorzuc|powies|zawies|poloz|umiesc|chce|chcialb|daj|potrzebuj)\w*/, del: /\b(usun|zabierz|wyrzuc|skasuj|zlikwiduj|wywal|wynies|zdejmij)\w*/, move: /\b(przesun|przestaw|przenies|dosun|odsun|przysun|przeloz|przewies)\w*/, rot: /\b(obroc|odwroc|przekrec)\w*/, dup: /\b(powiel|skopiuj|zduplikuj)\w*/, swap: /\b(zamien|zastap|wymien|zmien)\w*/ };
+const VERB = { add: /\b(dodaj|dodac|wstaw|postaw|dostaw|dorzuc|powies|zawies|poloz|umiesc|chce|chcialb|daj|potrzebuj)\w*/, del: /\b(usun|zabierz|wyrzuc|skasuj|zlikwiduj|wywal|wynies|zdejmij)\w*/, move: /\b(przesun|przestaw|przenies|dosun|odsun|przysun|przeloz|przewies|schowaj|ukryj|wsun|zasun)\w*/, rot: /\b(obroc|odwroc|przekrec)\w*/, dup: /\b(powiel|skopiuj|zduplikuj)\w*/, swap: /\b(zamien|zastap|wymien|zmien)\w*/ };
 const PLURAL = /\b(wszystk|obie|oba|obydw|kazd)\w*|(szafki|stoliki) nocne|\b(obrazy|plakaty|kinkiety|fotele|dywany|kwiaty|regaly)\b/;
 const NOTE = 'Napisz np. „dodaj fotel przy oknie” albo „komoda zielona”.';
 
@@ -67,7 +67,7 @@ function one(t, A, ctx) {
   // Room parts
   if (has(/drzwi/) && has(/otworz|zamknij|zamkn/)) { const o = has(/otworz/); A.roomApply(r => r.door = o ? 90 : 0); return o ? 'Otwarto drzwi.' : 'Zamknięto drzwi.'; }
   if (has(/pokoj|sufit/) && !has(/sufitow/) && num) { const k = has(/wysoko|sufit/) ? 'H' : has(/dlugo/) ? 'D' : has(/szeroko/) ? 'W' : null; if (k) { const L = { H: [220, 350], D: [250, 600], W: [300, 600] }[k], v = +num[1]; if (v < L[0] || v > L[1]) return `Podaj wartość od ${L[0]} do ${L[1]} cm.`; A.roomApply(r => r[k] = v); return `Zmieniono wymiar pokoju na ${cm(v)}.`; } }
-  if (has(/zaslon/) && !ns.some(n => n.type === 'drape')) { if (has(VERB.del) || has(/\bbez zaslon/)) { A.roomApply(r => r.curtain = null); return 'Usunięto zasłony.'; } const c = colour(t, R.curtain || '#cbbdab') || { hex: R.curtain || '#cbbdab' }; A.roomApply(r => r.curtain = c.hex); return 'Zmieniono zasłony.'; }
+  const hide = has(/\bza( \w+)? (zaslon|kotar|firan)/); if (has(/zaslon/) && !hide && !ns.some(n => n.type === 'drape' || n.at < t.search(/zaslon/))) { if (has(VERB.del) || has(/\bbez zaslon/)) { A.roomApply(r => r.curtain = null); return 'Usunięto zasłony.'; } const c = colour(t, R.curtain || '#cbbdab') || { hex: R.curtain || '#cbbdab' }; A.roomApply(r => r.curtain = c.hex); return 'Zmieniono zasłony.'; }
   const wallAt = t.search(/scian/), before = ns.filter(n => n.at < wallAt).length;
   if (wallAt >= 0 && !before && !has(VERB.move)) { const c = colour(t.replace(/za lozk\w*/, ''), R.accent); if (!c) return { say: 'Na jaki kolor pomalować ścianę?', chips: ['ściana za łóżkiem szałwiowa', 'ściana za łóżkiem granatowa', 'ściany białe'] }; const rest = has(/pozostal|reszt|inne/), one_ = has(/za lozk|sciana\b|sciane\b/) && !has(/wszystk/); A.roomApply(r => { if (!rest) r.accent = c.hex; if (rest || !one_) r.wall = c.hex; }); return rest ? 'Pomalowano pozostałe ściany.' : one_ ? 'Pomalowano ścianę za łóżkiem.' : 'Pomalowano wszystkie ściany.'; }
   if (has(/podlog/) && !ns.some(n => n.at < t.search(/podlog/))) { const c = colour(t), k = has(/orzech|braz|ciemn/) ? '#8c7466' : has(/dab|debow|drewn/) ? '#ffe2bd' : has(/szar/) ? '#dfe0e2' : has(/jasn|bial/) ? '#ffffff' : c && c.hex; if (!k) return { say: 'Jaka ma być podłoga?', chips: ['podłoga dębowa', 'podłoga orzechowa', 'podłoga szara'] }; A.roomApply(r => r.floor = k); return 'Zmieniono podłogę.'; }
@@ -98,6 +98,13 @@ function one(t, A, ctx) {
   let L = tgt ? A.items().filter(i => i.t === tgt.type || tgt.type === 'nightstand' && i.t === 'nightfloat') : [];
   if (!tgt) { const i = ctx.last && A.items().includes(ctx.last) ? ctx.last : sel || ctx.prev; if (!i || !act && !num && !colour(t, '#888888') && !/sz(y|a|e)\b/.test(t)) return { say: act || num || colour(t, '#888888') ? 'Którego mebla to dotyczy? Napisz nazwę albo najpierw go zaznacz.' : 'Nie rozumiem: „' + t.slice(0, 60) + '”. ' + NOTE, chips: ['dodaj fotel przy oknie', 'łóżko 180x200', 'ściana za łóżkiem szałwiowa'] }; L = [i]; }
   if (!L.length) return { say: `W projekcie nie ma: ${A.CAT[tgt.type].n.toLowerCase()}.`, chips: ['dodaj ' + A.CAT[tgt.type].n.toLowerCase()] };
+  if (hide && tgt.type !== 'drape') { // stand pieces against the wall and hang a curtain in front of them
+    let c = A.items().filter(i => i.t === 'drape').sort((a, b) => Math.hypot(a.x - L[0].x, a.z - L[0].z) - Math.hypot(b.x - L[0].x, b.z - L[0].z))[0]; const isNew = !c, ax = r => r % 180 ? 'z' : 'x';
+    if (c) { const k = ax(c.r), front = L.filter(i => Math.abs(i[k] - c[k]) < (i.w + c.w) / 2 && !A.inside(i, c)); if (front.length) L = front; } else { c = A.make('drape'); c.r = [0, 90, 180, -90].reduce((a, b) => Math.abs(b - L[0].r) < Math.abs(a - L[0].r) ? b : a); if (R.curtain) c.c = R.curtain; }
+    const k = ax(c.r), len = k === 'z' ? R.D : R.W, sum = L.reduce((s, i) => s + i.w, 0), deep = Math.max(...L.map(i => i.d)); L.sort((a, b) => a[k] - b[k]); if (isNew) { c.w = sum + 4; c.h = Math.min(R.H - 6, 250); c[k] = L.reduce((s, i) => s + i[k], 0) / L.length; }
+    c.w = Math.min(len, Math.max(c.w, sum + 2)); c.d = Math.max(isNew ? 0 : c.d, deep + 11); c[k] = Math.max(c.w / 2, Math.min(len - c.w / 2, c[k])); const wall = i => { const o = i.d / 2; if (c.r === 0) i.z = o; else if (Math.abs(c.r) === 180) i.z = R.D - o; else if (c.r === 90) i.x = o; else i.x = R.W - o; }; wall(c);
+    let u = c[k] - sum / 2; for (const i of L) { const ride = A.riders(i).map(j => [j, j.x - i.x, j.z - i.z]); i.r = c.r; i[k] = u + i.w / 2; u += i.w; wall(i); A.moved(i); for (const [j, a, b] of ride) { j.x = i.x + a; j.z = i.z + b; A.moved(j); } } if (isNew) A.commitItem(c); else A.update(c); ctx.last = L[0]; return `Za zasłoną stoi teraz: ${nm(L[0]).toLowerCase()}${L.length > 1 ? ` (${L.length})` : ''}.`;
+  }
   if (L.length > 1) {
     if (has(PLURAL)) { /* all of them */ }
     else if (has(/\blew(a|y|e|ej|ym)\b/)) L = [L.reduce((a, b) => b.x < a.x ? b : a)]; else if (has(/\bpraw(a|y|e|ej|ym)\b/)) L = [L.reduce((a, b) => b.x > a.x ? b : a)];

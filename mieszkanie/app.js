@@ -1,10 +1,10 @@
-// Mieszkanie 3D v1.6 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
+// Mieszkanie 3D v1.7 (2026-12-28) - room planner: designs, editing, collisions, storage and UI
 // Author: Marcin Lechowicz
-import { Engine } from './engine.js?v=1.6';
-import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.6';
-import { run } from './commands.js?v=1.6';
-import * as AI from './ai.js?v=1.6';
-const VERSION = 'v1.6 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
+import { Engine } from './engine.js?v=1.7';
+import { CAT, COLORS, T, makeTextures, loadCloth } from './furniture.js?v=1.7';
+import { run } from './commands.js?v=1.7';
+import * as AI from './ai.js?v=1.7';
+const VERSION = 'v1.7 (2026-12-28)', AUTHOR = 'Marcin Lechowicz', KEY = 'mieszkanie3d';
 console.log(`Mieszkanie 3D ${VERSION} | Author: ${AUTHOR}`);
 const $ = i => document.getElementById(i); $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), clone = o => JSON.parse(JSON.stringify(o));
@@ -63,11 +63,14 @@ function hit(A, B, tol = 1.5) { // separating axis test on footprints
   for (const [p, q] of [[A, B], [B, A]]) for (let i = 0; i < 2; i++) { let nx = p[i + 1][1] - p[i][1], nz = p[i][0] - p[i + 1][0]; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l; const f = s => { const v = s.map(c => c[0] * nx + c[1] * nz); return [Math.min(...v), Math.max(...v)]; }, a = f(p), b = f(q); if (a[1] - tol <= b[0] || b[1] - tol <= a[0]) return false; }
   return true;
 }
+// Things standing behind a curtain are inside it, which is not a collision
+const inside = (i, c) => { const a = -c.r * Math.PI / 180, s = Math.sin(a), k = Math.cos(a); return corners(i).every(([x, z]) => { const p = x - c.x, q = z - c.z; return Math.abs(p * k + q * s) < c.w / 2 + 2 && Math.abs(-p * s + q * k) < c.d / 2 + 2; }); };
+const clash = (i, j, p, q) => hit(p, q) && !(j.t === 'drape' && inside(i, j) || i.t === 'drape' && inside(j, i));
 const vert = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
 function problems() {
   const L = P().items, R = P().room, bad = new Set(), msg = [], nm = i => CAT[i.t].n, dx = R.W - 13, door = { y: 0, h: 200 }, dc = [[dx - 80, R.D - 82], [dx, R.D - 82], [dx, R.D], [dx - 80, R.D]], zc = L.map(corners);
   for (let a = 0; a < L.length; a++) { const i = L[a]; if (!solid(i)) continue;
-    for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && hit(zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
+    for (let b = a + 1; b < L.length; b++) { const j = L[b]; if (solid(j) && vert(i, j) && clash(i, j, zc[a], zc[b])) { bad.add(i); bad.add(j); msg.push(`${nm(i)} i ${nm(j).toLowerCase()} nachodzą na siebie`); } }
     if (vert(i, door) && hit(zc[a], dc, 3)) { bad.add(i); msg.push(`${nm(i)}: drzwi nie otworzą się do końca`); }
     if (i.y + i.h > 95 && i.y < 220 && hit(zc[a], [[0, (R.D - 150) / 2], [12, (R.D - 150) / 2], [12, (R.D + 150) / 2], [0, (R.D + 150) / 2]], 3)) { bad.add(i); msg.push(`${nm(i)} zasłania okno`); }
     if (i.y + i.h > R.H + .5) { bad.add(i); msg.push(`${nm(i)} nie mieści się pod sufitem`); }
@@ -152,7 +155,7 @@ $('panel').onclick = async e => {
   }
 };
 function spot(n) { // first free place on the floor or on a wall
-  const R = P().room, c = CAT[n.t], free = () => !P().items.some(j => j !== n && solid(j) && vert(n, j) && hit(corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
+  const R = P().room, c = CAT[n.t], free = () => !P().items.some(j => j !== n && solid(j) && vert(n, j) && clash(n, j, corners(n), corners(j))) && !(n.y < 200 && hit(corners(n), [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], 3)), x0 = n.x, z0 = n.z;
   if (c.top) { const b = P().items.find(j => /night|dresser|console|desk/.test(j.t) && !P().items.some(k => k !== n && k !== j && Math.abs(k.y - j.y - j.h) < 3 && hit(corners(j), corners(k)))); if (b) { n.x = b.x; n.z = b.z; n.y = b.y + b.h; return; } n.y = 0; }
   if (c.flat) return place(n, x0, z0);
   if (c.wall) { for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2; u += 10) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); if (free() && !(r === 90 && n.y + n.h > 85)) return; } n.r = 180; return place(n, 100, R.D, 'wall'); }
@@ -174,7 +177,7 @@ $('panel').onchange = e => {
 function seek(n, cost) { // best free place for an item; cost(item) is lower where it should stand
   const R = P().room, c = CAT[n.t], keep = [n.x, n.z, n.r, n.y], door = [[R.W - 93, R.D - 82], [R.W - 13, R.D - 82], [R.W - 13, R.D], [R.W - 93, R.D]], L = P().items.filter(j => j !== n && solid(j) && !riders(n).includes(j)).map(j => [j, corners(j)]); let best = null, bc = 1e9;
   if (c.top && !cost) return spot(n) !== false; const lift = canSit(n) && n.y > 0; if (lift) n.y = 0;
-  const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (!c.flat && (L.some(([j, q]) => vert(n, j) && hit(k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
+  const test = () => { const k = corners(n), [ex, ez] = E.ext(n); let s = cost ? cost(n) : 0; if (!c.wall && !c.flat) { const b = n.r === 0 ? n.z - ez : n.r === 180 ? R.D - n.z - ez : n.r === 90 ? n.x - ex : R.W - n.x - ex; s += b > 2 ? 14 + b * .05 : 0; } if (n.y + n.h > 95 && n.y < 220 && n.x - ex < 60 && Math.abs(n.z - R.D / 2) < 75 + ez) s += 250; if (s >= bc) return; if (!c.flat && (L.some(([j, q]) => vert(n, j) && clash(n, j, k, q)) || n.y < 200 && hit(k, door, 3))) return; bc = s; best = [n.x, n.z, n.r]; };
   if (c.flat) { n.r = 0; for (let z = 0; z <= R.D; z += 10) for (let x = 0; x <= R.W; x += 10) { place(n, x, z); if (!cost) { place(n, R.W / 2, R.D / 2); best = [n.x, n.z, 0]; break; } test(); } }
   else if (c.wall) for (const r of [180, 0, 90, -90]) for (let u = n.w / 2; u <= (r % 180 ? R.D : R.W) - n.w / 2 + .1; u += 5) { n.r = r; place(n, r % 180 ? (r === 90 ? 0 : R.W) : u, r % 180 ? u : (r ? R.D : 0), 'wall'); test(); }
   else for (let z = 0; z <= R.D + 9; z += 10) for (let x = 0; x <= R.W + 9; x += 10) for (const r of [180, 90, 0, -90]) { n.r = r; place(n, x, z); test(); }
@@ -182,7 +185,7 @@ function seek(n, cost) { // best free place for an item; cost(item) is lower whe
 }
 function command(text) {
   const prev = snap(), at = S.cur; let hop = false; const id = sel;
-  const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, riders, roomApply,
+  const r = run(text, { CAT, items: () => P().items, room: () => P().room, sel: () => sel && find(sel), ext: i => E.ext(i), place, seek, riders, inside, roomApply,
     make: (t, src) => ({ ...(src ? clone(src) : mk(t, P().room.W / 2, P().room.D / 2)), id: Math.max(0, ...P().items.map(j => j.id)) + 1 }), commitItem: i => { P().items.push(i); E.setItem(i); }, remove: i => { P().items = P().items.filter(j => j !== i); E.drop(i.id); if (sel === i.id) sel = null; },
     update: i => E.setItem(i), moved: i => { i.x = Math.round(i.x * 10) / 10; i.z = Math.round(i.z * 10) / 10; E.move(i); E.env = E.relamp = true; }, select: i => { sel = i; tab = null; }, undo: () => { hop = true; const n = hist.length; step(hist, fut); return n > 0; }, redo: () => { hop = true; const n = fut.length; step(fut, hist); return n > 0; },
     night: v => { night = v; rebuild(); }, view: v => { view = v; E.go(v); }, design: n => { hop = true; S.cur = n; sel = null; save(); rebuild(); }, copy: () => { hop = true; const n = clone(P()); n.name = (n.name + ' – kopia').slice(0, 40); S.list.push(n); S.cur = S.list.length - 1; save(); } });

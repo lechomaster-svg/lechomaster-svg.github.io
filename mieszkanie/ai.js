@@ -18,6 +18,8 @@ Door: opens into x ${W - 93}..${W - 13}, z ${D - 82}..${D}. That area must stay 
 Leave about 60 cm for walking where possible (never under 45). Items must not overlap. If something does not fit, say so honestly and suggest what to remove; do not remove furniture unless the user asked for it or clearly agreed.
 A bed is the frame: mattress width + 6 and length + 16.
 
+A "drape" is a floor-to-ceiling curtain: its footprint is a storage niche whose front edge (away from the wall) carries the curtain. To hide furniture behind it, put the furniture back against the same wall INSIDE the drape's footprint and make the drape's d at least the furniture's d + 11. The room's "curtain" is different: those are the window curtains.
+
 ROOM: ${JSON.stringify(r)} (accent = wall behind the bed, wall = other walls, curtain null = none, lamp globe|paper|slat)
 ITEMS: ${JSON.stringify(p.items.map(i => ({ id: i.id, t: i.t, x: i.x, y: i.y, z: i.z, r: i.r, w: i.w, d: i.d, h: i.h, c: i.c, ...(i.set !== undefined ? { set: i.set } : {}), ...(i.bar ? { bar: 1 } : {}) })))}
 SELECTED ITEM ID: ${sel || 'none'}
