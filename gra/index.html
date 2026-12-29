@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- Gra v3.3 (2026-12-29) | Author: Marcin Lechowicz -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Gra</title>
+<style>
+:root{color-scheme:light;--ink:#26202b;--on:#4b3a57;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#d8d2d0;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;min-height:44px;border:1px solid #ddd7d9;border-radius:10px;background:#fff;padding:6px 13px;cursor:pointer;white-space:nowrap}
+button[aria-pressed=true],.pri{background:var(--on);border-color:var(--on);color:#fff}
+:focus-visible{outline:3px solid #b98a1f;outline-offset:1px}
+[hidden]{display:none!important}
+#stage{position:fixed;inset:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+#top{position:absolute;left:12px;top:calc(12px + var(--t));display:flex;gap:8px;align-items:flex-start;flex-direction:column}
+#room{background:rgba(38,32,43,.78);color:#fff;border-radius:10px;padding:7px 12px}
+#btn{display:flex;gap:8px}
+#mini{position:absolute;right:12px;top:calc(12px + var(--t));width:100px;height:140px;padding:6px;background:rgba(255,255,255,.88)}
+svg{width:100%;height:100%;display:block}
+.wa{fill:#57505c}.ro{fill:#fff}.on .ro{fill:#e6d9ee}.ho{fill:#fff}.wi{fill:#9cc4dd}.en{fill:#b98a1f}.me path{fill:#b3361b;stroke:#fff;stroke-width:8}
+#joy{position:absolute;left:22px;bottom:calc(26px + var(--b));width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.12);pointer-events:none;display:grid;place-items:center;opacity:.55}#joy.live{bottom:auto;opacity:1}
+#arrow{position:absolute;left:0;right:0;top:calc(172px + var(--t));margin:auto;width:52px;height:52px;pointer-events:none}#arrow svg{width:52px;height:52px}#arrow path{fill:#1f7a8c;stroke:#fff;stroke-width:6;stroke-linejoin:round}
+#joy i{width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none}
+#hud{background:rgba(38,32,43,.78);color:#fff;border-radius:10px;padding:7px 12px;font-variant-numeric:tabular-nums}#hud.low{background:#8e2a16}
+#slap{position:absolute;right:22px;bottom:calc(48px + var(--b));width:116px;height:116px;border-radius:50%;font-size:22px;font-weight:700;border:2px solid rgba(255,255,255,.75);touch-action:none}#slap:active{transform:scale(.94)}
+#menu{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(38,32,43,.45);overflow:auto}#card{background:#fff;border-radius:14px;padding:20px;max-width:420px;width:100%}h1{font-size:22px;margin:0 0 8px}#card p{margin:0}#tips{padding-left:20px;margin:12px 0 0}#tips li{margin:4px 0}#mb{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}#start{flex:1 1 100%;min-height:52px;font-weight:700;font-size:18px}#tour,#mute{flex:1}
+.fd{fill:#1f7a8c;stroke:#fff;stroke-width:8}.fd.far{fill:#8fb9c2}
+#door{position:absolute;right:22px;bottom:calc(180px + var(--b));min-height:52px;padding:8px 18px;font-weight:600}
+#ver{position:absolute;right:12px;bottom:calc(8px + var(--b));font-size:13px;color:#fff;background:rgba(38,32,43,.62);border-radius:7px;padding:3px 8px;pointer-events:none}
+#toast{position:absolute;left:0;right:0;top:calc(234px + var(--t));margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:#fff;border-radius:10px;padding:9px 14px;pointer-events:none;text-align:center}
+#snd{width:46px;padding:0;display:grid;place-items:center}#snd svg{width:24px;height:24px}.xx,#snd[aria-pressed=true] .wv{display:none}#snd[aria-pressed=true] .xx{display:inline}
+#big{position:fixed;inset:0;background:#f6f3f1;padding:calc(12px + var(--t)) 12px calc(12px + var(--b));display:flex;flex-direction:column;gap:8px}
+#big header{display:flex;align-items:center;justify-content:space-between;gap:12px}#big h2{font-size:18px;margin:0}
+#bb{display:flex;flex-wrap:wrap;gap:8px}#bb button{flex:1 1 150px}
+#bigmap{flex:1;min-height:0}#bigmap .rm{cursor:pointer}#bigmap text{font-size:44px;text-anchor:middle;dominant-baseline:middle;fill:#26202b;pointer-events:none;font-weight:600}#bigmap .me{pointer-events:none}#bigmap .rm:hover .ro,#bigmap .rm:focus-visible .ro{fill:#d3bde0}
+@media(hover:hover) and (pointer:fine){#joy{display:none}#toast{top:84px}#arrow{top:20px}}
+@media(max-height:480px){#toast{top:12px}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="stage"><div id="load">Wczytuję mieszkanie…</div></div>
+<div id="ui" hidden>
+<div id="top"><div id="room" role="status"></div><div id="hud" hidden></div><div id="btn"><button id="night" aria-pressed="false">Wieczór</button><button id="tall" aria-label="Wzrost">Dorosły</button><button id="snd" aria-pressed="false" aria-label="Wyłącz dźwięk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="wv" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="xx" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div><button id="hunt" class="pri" hidden>Poluj na rybika</button></div>
+<button id="mini" aria-label="Otwórz mapę"></button>
+<div id="joy" aria-label="Chodzenie"><i></i></div>
+<button id="door" class="pri" hidden></button>
+<div id="arrow" hidden aria-hidden="true"><svg viewBox="-50 -50 100 100"><path d="M0 -40 L30 30 L0 14 L-30 30 Z"/></svg></div>
+<button id="slap" class="pri" hidden>Klap!</button>
+<div id="ver"></div><div id="toast" role="status" hidden></div>
+<div id="big" hidden><header><h2 id="bt">Dokąd chcesz przejść?</h2><button id="close">Zamknij</button></header><div id="bigmap"></div><div id="bb"><button id="wx">Pogoda: losowa</button><button id="kd">Dzieci: są</button><button id="wins" class="pri">Otwórz wszystkie okna</button></div></div>
+<div id="menu" hidden><div id="card"><h1 id="mt"></h1><p id="ms"></p><ul id="tips"></ul><div id="mb"><button id="start" class="pri">Start</button><button id="tour">Tylko zwiedzaj</button><button id="mute" aria-pressed="false">Bez dźwięku</button></div></div></div>
+</div>
+<script type="module" src="game.js?v=3.3"></script>
+<noscript>Gra wymaga JavaScript.</noscript>
+</body></html>

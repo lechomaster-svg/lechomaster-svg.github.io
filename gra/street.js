@@ -1,0 +1,59 @@
+// Gra - sounds from the yard (cars) and the intercom by the front door; cars and neighbours are real recordings from sounds.js
+// Author: Marcin Lechowicz
+import * as THREE from 'three';
+import { SOUNDS } from './sounds.js?v=3.3';
+const rnd = (a, b) => a + Math.random() * (b - a);
+let NB; const noise = c => { if (NB && NB.sampleRate === c.sampleRate) return NB; const b = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = b.getChannelData(0); let l = 0, m = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; l += (w - l) * .25; m += (w - m) * .03; d[i] = l * .55 + m * 1.6 + w * .12; } const n = c.sampleRate / 20 | 0; for (let i = 0; i < n; i++) { const k = i / n; d[d.length - n + i] = d[d.length - n + i] * (1 - k) + d[i] * k; } return NB = b; };
+const loop = (c, o, t, d, f, q) => { const s = c.createBufferSource(), b = c.createBiquadFilter(); s.buffer = noise(c); s.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; s.connect(b).connect(o); s.start(t, Math.random() * 3); s.stop(t + d); return b; };
+const panner = (c, o) => { if (!c.createStereoPanner) return [o, null]; const p = c.createStereoPanner(); p.connect(o); return [p, p.pan]; };
+// Real recordings, decoded once and kept; buffers can be reused after the sound engine is replaced
+const BUF = new Map();
+const get = (c, k) => { if (!BUF.has(k)) BUF.set(k, new Promise((ok, no) => { const p = c.decodeAudioData(Uint8Array.from(atob(SOUNDS[k]), x => x.charCodeAt(0)).buffer, ok, no); if (p && p.catch) p.catch(() => { /* reported by the callback */ }); }).catch(() => { BUF.delete(k); return null; })); return BUF.get(k); };
+export async function play(c, o, k, at = 0, vol = 1, rate = 1) { const t = c.currentTime + at + .03, b = await get(c, k); if (!b || c.state === 'closed') return 0; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = vol; s.connect(g).connect(o); s.start(Math.max(t, c.currentTime)); return b.duration / rate; }
+// A car passes from one side to the other, sometimes honking; or somebody drives off after shutting the door
+export async function car(c, o, honk) { const [p, pan] = panner(c, o), k = 'car' + (1 + Math.random() * 3 | 0), r = rnd(.92, 1.12), dir = Math.random() < .5 ? 1 : -1, b = await get(c, k); if (!b) return; const t = c.currentTime + .03; if (pan) { pan.setValueAtTime(-dir * .75, t); pan.linearRampToValueAtTime(dir * .75, t + b.duration / r); } play(c, p, k, 0, 1.25, r); if (honk) play(c, p, Math.random() < .5 ? 'horn1' : 'horn2', b.duration / r * .45, .55); }
+export function park(c, o) { play(c, o, 'slam2', 0, .8, 1.15); play(c, o, 'slam2', 1.2, .7, 1.1); play(c, o, 'start', 3.2, .8); }
+// Slipper on a steel radiator: a dull knock and a hollow, slightly detuned ring
+export function clang(c, o, t) { const v = rnd(.92, 1.1), g = c.createGain(); g.gain.value = .4; g.connect(o); for (const [f, a, d] of [[233, .5, .9], [388, .42, 1.15], [391.5, .3, 1], [661, .34, .85], [1043, .26, .6], [1487, .2, .42], [2210, .15, .26], [3390, .1, .14]]) { const s = c.createOscillator(), h = c.createGain(); s.frequency.value = f * v; h.gain.setValueAtTime(a, t); h.gain.exponentialRampToValueAtTime(.0006, t + d); s.connect(h).connect(g); s.start(t); s.stop(t + d); } const k = c.createGain(); k.gain.setValueAtTime(1.6, t); k.gain.exponentialRampToValueAtTime(.001, t + .07); k.connect(g); loop(c, k, t, .08, 1700, .6); }
+// Neighbours, heard through walls and ceiling
+export const BLOCK = {
+  hammer(c, o) { let t = 0; const r = rnd(.92, 1.05); for (let i = 0; i < 2 + Math.random() * 3; i++) { play(c, o, 'hammer', t, 1.1, r); t += i === 1 ? rnd(1.9, 2.6) : rnd(1.25, 1.4); } },
+  saw(c, o) { play(c, o, 'saw', 0, .9); play(c, o, 'saw', 3.1, .9, .96); },
+  steps(c, o) { play(c, o, Math.random() < .5 ? 'steps1' : 'steps2', 0, 4, rnd(.85, .95)); },
+  slam(c, o) { play(c, o, 'slam1', 0, 1.3, rnd(.85, 1)); },
+  knock(c, o) { play(c, o, 'knock', 0, .9); play(c, o, 'knock', 2.4, 1); },
+  flush(c, o) { play(c, o, 'flush', 0, .8); },
+  vacuum(c, o) { play(c, o, 'vacuum', 0, 1.3); play(c, o, 'vacuum', 4.5, 1.3, .98); },
+  baby(c, o) { play(c, o, 'baby', 0, .7); },
+  dog(c, o) { play(c, o, 'dog' + (1 + Math.random() * 3 | 0), 0, 1, rnd(.94, 1.05)); }
+};
+// Electronic two-tone ring of a block-of-flats intercom
+export function ring(c, o, t) { for (const a of [0, .95]) { const s = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(); s.type = 'square'; for (let i = 0; i * .05 < .7; i++) s.frequency.setValueAtTime(i % 2 ? 960 : 720, t + a + i * .05); l.type = 'lowpass'; l.frequency.value = 3200; g.gain.setValueAtTime(0, t + a); g.gain.linearRampToValueAtTime(.2, t + a + .01); g.gain.setValueAtTime(.2, t + a + .66); g.gain.linearRampToValueAtTime(0, t + a + .7); s.connect(l).connect(g).connect(o); s.start(t + a); s.stop(t + a + .72); } }
+export function unlock(c, o, t) { const s = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(); s.type = 'square'; s.frequency.value = 105; l.type = 'lowpass'; l.frequency.value = 1500; g.gain.setValueAtTime(.14, t); g.gain.setValueAtTime(.14, t + .9); g.gain.linearRampToValueAtTime(0, t + .94); s.connect(l).connect(g).connect(o); s.start(t); s.stop(t + .95); }
+
+const AT = [772, 695], CALLS = ['Kurier zostawił paczkę na dole.', 'Pomyłka, przepraszam!', 'Ulotki do skrzynek. Wpuszczone.', 'Kolega pyta, czy Hania wyjdzie na dwór.', 'Listonosz. Drzwi otwarte.', 'Sąsiad zapomniał kluczy.'];
+// How well the yard is heard through closed windows: loudness and highest frequency, by room
+const HEAR = { balkon: [.34, 7000], salon: [.05, 420], kuchnia: [.045, 400], pokoj3: [.045, 400], pokoj4: [.045, 400], sypialnia: [.045, 400], korytarz: [.018, 300], przedpokoj: [.012, 260], lazienka: [.006, 220] };
+// Echo of a room: makes a sound come from behind a wall instead of from next to the ear
+const echo = c => { const n = c.sampleRate * .7 | 0, b = c.createBuffer(2, n, c.sampleRate); for (const q of [0, 1]) { const d = b.getChannelData(q); let l = 0; for (let i = 0; i < n; i++) { l += (Math.random() * 2 - 1 - l) * .35; d[i] = l * Math.exp(-i / n * 6.5) * Math.min(1, i / 500); } } const v = c.createConvolver(); v.buffer = b; return v; };
+export class Street {
+  constructor(c) { // c: scene, w, doors, room(), toast, dirty(), ctx() = running audio context or null, quiet()
+    Object.assign(this, c); this.car = 1.5; this.next2 = rnd(6, 11); this.order = []; this.dist = 1; this.bell = rnd(25, 45); this.left = 0; this.t = 0; const g = this.box = new THREE.Group(), b = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.receiveShadow = true; g.add(o); return o; }, wh = new THREE.MeshStandardMaterial({ color: '#e8e6e1', roughness: .5 }), gr = new THREE.MeshStandardMaterial({ color: '#8b8f94', roughness: .6 });
+    b(.022, .21, .085, wh, 0, 0, 0); b(.03, .2, .036, wh, -.024, 0, -.016); b(.01, .05, .04, gr, -.03, .07, -.016); b(.01, .05, .04, gr, -.03, -.07, -.016); this.led = b(.006, .012, .012, new THREE.MeshBasicMaterial({ color: '#3a3f44' }), -.014, .06, .027); b(.008, .02, .02, gr, -.013, -.04, .027); g.position.set(7.78, 1.42, 6.95); this.scene.add(g);
+  }
+  get ringing() { return this.left > 0; }
+  near() { return this.ringing && Math.hypot(this.w.x - AT[0], this.w.z - AT[1]) < 125; }
+  bus(c) { if (this.c === c) return; this.c = c; this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.yard = c.createGain(); this.yard.gain.value = 0; this.lp.connect(this.yard).connect(c.destination); this.wet = c.createGain(); this.wet.gain.value = 0; this.pane = c.createGain(); this.pane.gain.value = 0; this.wet.connect(this.lp); const hi = c.createBiquadFilter(); hi.type = 'highpass'; hi.frequency.value = 900; this.pane.connect(hi).connect(c.destination); get(c, 'rain').then(b => { if (!b || this.c !== c || c.state === 'closed') return; const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(this.wet); s.connect(this.pane); s.start(); }); get(c, 'yard').then(b => { if (!b || this.c !== c || c.state === 'closed') return; const s = c.createBufferSource(), h = c.createGain(); s.buffer = b; s.loop = true; h.gain.value = .22; s.connect(h).connect(this.lp); s.start(); }); (async () => { for (const k in SOUNDS) await get(c, k); })(); this.hall = c.createGain(); [this.hp, this.hpan] = panner(c, c.destination); this.hlp = c.createBiquadFilter(); this.hlp.type = 'lowpass'; this.hall.connect(this.hlp).connect(this.hp); this.wall = c.createGain(); this.wall.gain.value = 0; this.wlp = c.createBiquadFilter(); this.wlp.type = 'lowpass'; this.wlp.frequency.value = 800; this.wlp.Q.value = .4; [this.wp, this.wpan] = panner(c, c.destination); const dry = c.createGain(), wet = c.createGain(); dry.gain.value = .45; wet.gain.value = 1.1; this.wlp.connect(this.wall); this.wall.connect(dry).connect(this.wp); this.wall.connect(echo(c)).connect(wet).connect(this.wp); this.far = this.wlp; }
+  update(dt) {
+    this.t -= dt; this.car -= dt; this.bell -= dt; const c = this.ctx(), w = this.w, r = this.room() || 'korytarz';
+    if (c) { this.bus(c); if (this.t <= 0) { this.t = .15; let any = 0, [g, f] = HEAR[r] || HEAR.korytarz; if (r !== 'balkon') for (const o of this.doors.values()) { if (!o.isOpen || !(o.win ? !o.sub : o.id === 'b1')) continue; const d = Math.hypot(w.x - o.x, w.z - o.z), k = (o.win ? o.room : 'salon') === r ? 1 : .3; g = Math.max(g, .3 * k * Math.min(1, 170 / (d + 60))); f = Math.max(f, k * Math.min(5200, 900000 / (d + 90))); any = 1; } const q = this.quiet() ? 0 : 1, n = c.currentTime, d = Math.hypot(w.x - AT[0], w.z - AT[1]); this.wall.gain.setTargetAtTime(q * (r === 'balkon' ? .06 : .3) * this.dist, n, .2); this.yard.gain.setTargetAtTime(g * q, n, .25); const wr = this.rain ? this.rain() : 0; this.wet.gain.setTargetAtTime(wr * .9, n, .6); this.pane.gain.setTargetAtTime(q * wr * (r === 'balkon' ? 0 : HEAR[r] && HEAR[r][0] > .03 ? .05 : .008), n, .4); this.lp.frequency.setTargetAtTime(f, n, .25); this.hall.gain.setTargetAtTime(q * Math.max(.16, Math.min(1, 230 / (d + 60))), n, .1); this.hlp.frequency.setTargetAtTime(r === 'przedpokoj' ? 6000 : Math.max(1300, 3600 - d * 2.4), n, .1); if (this.hpan) this.hpan.setTargetAtTime(-Math.sin(Math.atan2(AT[0] - w.x, AT[1] - w.z) - w.yaw) * .75, n, .08); } }
+    if (this.car <= 0) { this.car = rnd(13, 28); if (c) { const k = Math.random(); if (k < .14) park(c, this.lp); else if (k < .24) BLOCK.dog(c, this.lp); else car(c, this.lp, k > .86); } }
+    // Neighbours: one noise at a time, every kind once before any repeats
+    if ((this.next2 -= dt) <= 0) { this.next2 = rnd(12, 24); if (!this.order.length) this.order = Object.keys(BLOCK).sort(() => Math.random() - .5); this.heard = this.order.pop(); this.dist = rnd(.55, 1); if (c) { if (this.wpan) this.wpan.value = rnd(-.35, .35); this.wlp.frequency.value = rnd(450, 1100); BLOCK[this.heard](c, this.far); } }
+    if (this.ringing) { this.left -= dt; this.next -= dt; this.led.material.color.set(this.left % .5 > .25 ? '#ff3b22' : '#5a1a12'); this.dirty(); if (this.next <= 0) { this.next = 3; if (c) ring(c, this.hall, c.currentTime + .02); } if (this.left <= 0) this.end(); } else if (this.bell <= 0) this.call();
+  }
+  chirp() { const c = this.ctx(); if (c && this.c === c) play(c, this.lp, 'birds' + (1 + Math.random() * 3 | 0), 0, rnd(.35, .7), rnd(.94, 1.06)); }
+  call() { this.left = 14; this.next = 0; this.toast('Dzwoni domofon!'); }
+  end() { this.left = 0; this.bell = rnd(60, 110); this.led.material.color.set('#3a3f44'); this.dirty(); }
+  answer() { if (!this.ringing) return false; this.end(); const c = this.ctx(); if (c) { this.bus(c); this.hall.gain.cancelScheduledValues(c.currentTime); unlock(c, this.hall, c.currentTime + .25); } this.toast(CALLS[Math.random() * CALLS.length | 0]); return true; }
+}
