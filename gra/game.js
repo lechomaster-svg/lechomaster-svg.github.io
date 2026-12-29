@@ -1,16 +1,16 @@
 // Gra - walk through the flat in first person
-// v3.3 (2026-12-29)
+// v3.4 (2026-12-29)
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { mat, makeTextures, T } from './furniture.js?v=3.3';
-import { ROOMS, BLOCKS, HOLES, DOORS, SUN } from './plan.js?v=3.3';
-import { Hunt, knock } from './hunt.js?v=3.3';
-import { Weather, NAMES } from './weather.js?v=3.3';
-import { VIEW } from './view.js?v=3.3';
-import { Props } from './props.js?v=3.3';
-import { Kids } from './kids.js?v=3.3';
-import { MODEL } from './model.js?v=3.3';
-const VERSION = 'v3.3 (2026-12-29)', AUTHOR = 'Marcin Lechowicz'; console.log(`Gra ${VERSION} - ${AUTHOR}`);
+import { mat, makeTextures, T } from './furniture.js?v=3.4';
+import { ROOMS, BLOCKS, HOLES, DOORS, SUN } from './plan.js?v=3.4';
+import { Hunt, knock } from './hunt.js?v=3.4';
+import { Weather, NAMES } from './weather.js?v=3.4';
+import { VIEW } from './view.js?v=3.4';
+import { Props } from './props.js?v=3.4';
+import { Kids } from './kids.js?v=3.4';
+import { MODEL } from './model.js?v=3.4';
+const VERSION = 'v3.4 (2026-12-29)', AUTHOR = 'Marcin Lechowicz'; console.log(`Gra ${VERSION} - ${AUTHOR}`);
 const $ = id => document.getElementById(id), BODY = 17, EYE = { adult: 165, child: 120 }, touch = matchMedia('(pointer:coarse)').matches;
 $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 
@@ -83,7 +83,9 @@ function step(dt) {
   for (const d of doors.values()) if (Math.abs(d.a - d.to) > .004) { const a = d.a + Math.sign(d.to - d.a) * Math.min(Math.abs(d.to - d.a), dt * 2.6);
     // A moving leaf pushes the player aside; when there is no room it waits a moment
     if (!d.lock && reach(d, w.x, w.z, a) < LEAF && !(d.wait > .7)) { let best = null; for (let r = 2; r <= 14 && !best; r += 3) for (let i = 0; i < 16; i++) { const x = w.x + Math.cos(i / 8 * Math.PI) * r, z = w.z + Math.sin(i / 8 * Math.PI) * r; if (reach(d, x, z, a) > LEAF - .5 && Math.sign(side(d, x, z)) === Math.sign(side(d, w.x, w.z)) && free(x, z)) { best = [x, z]; break; } } if (best) [w.x, w.z] = best; else { d.wait = (d.wait || 0) + dt; dirty = 2; if (d.wait > .35) { squeezed(d); d.wait = 1; } continue; } }
-    d.a = a; if (d.a === d.to) { d.wait = 0; if (!d.lock && reach(d, w.x, w.z) < 60 && !roomy(w.x, w.z, 16)) squeezed(d); } d.g.rotation.y = d.a; R.shadowMap.needsUpdate = true; dirty = 2; }
+    // Something that lies in the way is pushed; when it is wedged, the leaf stops and swings back
+    if (props && !d.lock && !d.win && !d.back && props.jam(d, a)) { dirty = 2; d.stuck = (d.stuck || 0) + dt; if (d.stuck > .9) { d.stuck = 0; d.back = 1; d.isOpen = !d.isOpen; d.to = d.isOpen ? d.open : d.shut; seen = '?'; toast('Coś leży w drzwiach.'); } continue; }
+    d.a = a; if (d.a === d.to) { d.wait = d.stuck = d.back = 0; if (!d.lock && reach(d, w.x, w.z) < 60 && !roomy(w.x, w.z, 16)) squeezed(d); } d.g.rotation.y = d.a; R.shadowMap.needsUpdate = true; dirty = 2; }
   const r = roomAt(w.x, w.z); if (r && r !== room) { room = r; $('room').innerHTML = `<b>${ROOMS[r].n}</b> ${ROOMS[r].a} m²`; env(r); map(); dirty = 2; }
   const want = Math.min(6, Math.max(.35, 1.75 / Math.pow(light[room || 'salon'][night], .8) / Math.pow(weather.level, .2))); if (!exp) exp = want; if (Math.abs(exp - want) > want * .004) { exp += (want - exp) * Math.min(1, dt * 2.4); dirty = 2; } R.toneMappingExposure = exp;
 }
@@ -130,6 +132,6 @@ function go(k) { const r = ROOMS[k]; let [x, z, a] = r.go; if (!free(x, z)) { le
 function maps() { for (const [id, n] of [['mini', 0], ['bigmap', 1]]) $(id).innerHTML = `<svg viewBox="${VB}" ${n ? '' : 'aria-hidden="true"'}>${plan(n)}${`<circle class="fd" r="${n ? 24 : 44}" style="display:none"/>`.repeat(2)}<g class="me"><path d="M0 -${n ? 46 : 90} L${n ? 28 : 56} ${n ? 30 : 60} L0 ${n ? 14 : 28} L-${n ? 28 : 56} ${n ? 30 : 60} Z"/></g></svg>`; me = document.querySelectorAll('.me'); const f = e => { const g = e.target.closest('.rm'); if (!g) return; if (hunt.state === 'play') { big(false); return toast('W czasie polowania chodzisz pieszo.'); } go(g.dataset.r); }; $('bigmap').onclick = f; $('bigmap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(e); } }; }
 
 try {
-  await new Promise(r => setTimeout(r, 30)); const [views] = await Promise.all([Promise.all([outside(0), outside(1)]), load()]); makeTextures(); T.onload = () => dirty = 2; scene(views); maps(); controls(); setNight(0); $('load').remove(); $('ui').hidden = false; $('tips').innerHTML = touch ? '<li>Lewy kciuk, w dowolnym miejscu na dole: góra i dół to chodzenie, boki to skręcanie.</li><li>Prawy kciuk: rozglądanie. Blisko rybika widok sam się na niego ustawia.</li><li>W zamknięte drzwi wystarczy wejść.</li><li>Uderzasz przyciskiem „Klap!” albo stukając w podłogę.</li><li>Zamknij drzwi, żeby odciąć rybikowi drogę.</li>' : '<li>Chodzenie: W A S D lub strzałki, Shift: bieg.</li><li>Rozglądanie: przeciągnij myszą.</li><li>Uderzenie: spacja albo kliknięcie w podłogę.</li><li>Zamknij drzwi (E), żeby odciąć rybikowi drogę.</li>'; const rads = RADS.map((r, i) => new THREE.Box3(new THREE.Vector3(r[0] / 100, i === 6 ? .55 : .14, r[1] / 100), new THREE.Vector3(r[2] / 100, i === 6 ? 1.73 : .745, r[3] / 100))); props = new Props({ list: M.props, groups: things, solids: M.solids, doors, w, light, room: roomAt, rads, dirty: () => dirty = 2, moved: () => R.shadowMap.needsUpdate = true, sound: (k, v, p) => knock(k, v, p, w) }); hunt = new Hunt({ scene: S, cam, w, doors, solids: M.solids, touch, toast, dirty: () => dirty = 2, go, room: () => room, rads: rads, props }); hunt.street.rain = () => weather.v[4]; kids = hunt.kids = new Kids({ scene: S, w, hunt, cam, doors, dirty: () => dirty = 2 }); requestAnimationFrame(frame); hunt.street.rain = () => weather.v[4];
+  await new Promise(r => setTimeout(r, 30)); const [views] = await Promise.all([Promise.all([outside(0), outside(1)]), load()]); makeTextures(); T.onload = () => dirty = 2; scene(views); maps(); controls(); setNight(0); $('load').remove(); $('ui').hidden = false; $('tips').innerHTML = touch ? '<li>Lewy kciuk, w dowolnym miejscu na dole: góra i dół to chodzenie, boki to skręcanie.</li><li>Prawy kciuk: rozglądanie. Blisko rybika widok sam się na niego ustawia.</li><li>W zamknięte drzwi wystarczy wejść.</li><li>Uderzasz przyciskiem „Klap!” albo stukając w podłogę.</li><li>Zamknij drzwi, żeby odciąć rybikowi drogę.</li>' : '<li>Chodzenie: W A S D lub strzałki, Shift: bieg.</li><li>Rozglądanie: przeciągnij myszą.</li><li>Uderzenie: spacja albo kliknięcie w podłogę.</li><li>Zamknij drzwi (E), żeby odciąć rybikowi drogę.</li>'; const rads = RADS.map((r, i) => new THREE.Box3(new THREE.Vector3(r[0] / 100, i === 6 ? .55 : .14, r[1] / 100), new THREE.Vector3(r[2] / 100, i === 6 ? 1.73 : .745, r[3] / 100))); props = new Props({ list: M.props, groups: things, solids: M.solids, doors, w, light, room: roomAt, rads, dirty: () => dirty = 2, moved: () => R.shadowMap.needsUpdate = true, sound: (k, v, p) => knock(k, v, p, w) }); hunt = new Hunt({ scene: S, cam, w, doors, solids: M.solids, touch, toast, dirty: () => dirty = 2, go, room: () => room, rads: rads, props }); hunt.street.rain = () => weather.v[4]; kids = hunt.kids = new Kids({ scene: S, w, hunt, cam, doors, props, dirty: () => dirty = 2 }); requestAnimationFrame(frame); hunt.street.rain = () => weather.v[4];
   window.game = { get weather() { return weather; }, get props() { return props; }, get kids() { return kids; }, hunt, place, w, S, R, cam, doors, light, free, go, toggle, near, step, setNight, env, draw() { place(); R.render(S, cam); dot(); }, set run(v) { run = v; }, get room() { return room; }, get exp() { return exp; } };
 } catch (e) { console.error(e); $('load').textContent = 'Nie udało się uruchomić gry. Odśwież stronę albo otwórz ją w nowszej przeglądarce.'; }

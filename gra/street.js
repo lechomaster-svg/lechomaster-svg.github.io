@@ -1,7 +1,7 @@
 // Gra - sounds from the yard (cars) and the intercom by the front door; cars and neighbours are real recordings from sounds.js
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { SOUNDS } from './sounds.js?v=3.3';
+import { SOUNDS } from './sounds.js?v=3.4';
 const rnd = (a, b) => a + Math.random() * (b - a);
 let NB; const noise = c => { if (NB && NB.sampleRate === c.sampleRate) return NB; const b = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = b.getChannelData(0); let l = 0, m = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; l += (w - l) * .25; m += (w - m) * .03; d[i] = l * .55 + m * 1.6 + w * .12; } const n = c.sampleRate / 20 | 0; for (let i = 0; i < n; i++) { const k = i / n; d[d.length - n + i] = d[d.length - n + i] * (1 - k) + d[i] * k; } return NB = b; };
 const loop = (c, o, t, d, f, q) => { const s = c.createBufferSource(), b = c.createBiquadFilter(); s.buffer = noise(c); s.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; s.connect(b).connect(o); s.start(t, Math.random() * 3); s.stop(t + d); return b; };

@@ -1,9 +1,9 @@
 // Gra - silverfish hunt: behaviour of the silverfish, slipper, levels, points and sounds
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { ROOMS, BLOCKS, HOLES } from './plan.js?v=3.3';
-import { Street, clang, play } from './street.js?v=3.3';
-import { VOICE } from './voice.js?v=3.3';
+import { ROOMS, BLOCKS, HOLES } from './plan.js?v=3.4';
+import { Street, clang, play } from './street.js?v=3.4';
+import { VOICE } from './voice.js?v=3.4';
 // The held slipper is drawn four times smaller and closer to the eye: it looks the same but never reaches a wall
 const NEAR = .25, C = 8, X0 = -4, Z0 = -4, NX = 100, NZ = 166, REACH = 135, KEY = 'gra-rybik', $ = id => document.getElementById(id), rnd = (a, b) => a + Math.random() * (b - a);
 const WHERE = { salon: 'w salonie', kuchnia: 'w kuchni', pokoj3: 'u Hani', pokoj4: 'w Pestce', sypialnia: 'w sypialni', lazienka: 'w łazience', korytarz: 'w korytarzu', przedpokoj: 'w przedpokoju' };
