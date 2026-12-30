@@ -1,8 +1,8 @@
 // Gra - things that can be knocked about: small rigid bodies (solid shapes against the flat, the door leaves and each other) and swinging lamps
-// v3.4 (2026-12-29)
+// v3.5 (2026-12-30)
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { ROOMS, BLOCKS, HOLES } from './plan.js?v=3.4';
+import { ROOMS, BLOCKS, HOLES } from './plan.js?v=3.5';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), inR = (r, x, z, e = 0) => x > r[0] - e && x < r[2] + e && z > r[1] - e && z < r[3] + e, H = 1 / 240, G = 9.81, PLAYER = .17;
 /* ---------- solid shapes, in metres round the centre of mass ----------
    sd(x, y, z) = depth below the surface (negative inside), N = the way out */

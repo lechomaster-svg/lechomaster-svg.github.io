@@ -1,8 +1,8 @@
 // Gra - weather outside: clouds, sun, rain with drops on the panes, rainbow and birds
-// v3.4 (2026-12-29)
+// v3.5 (2026-12-30)
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { HULL, SUN, WINDOWS } from './plan.js?v=3.4';
+import { HULL, SUN, WINDOWS } from './plan.js?v=3.5';
 const rnd = (a, b) => a + Math.random() * (b - a), col = c => new THREE.Color(c), D = v => new THREE.Vector3(...v).normalize();
 // cover of clouds, how grey, daylight, direct sun, rain, rainbow
 const KIND = { sun: [.3, 0, 1, 1, 0, 0], clouds: [.72, .35, .74, .5, 0, 0], rain: [1.15, 1, .42, 0, 1, 0], rainbow: [.62, .5, .86, .85, 0, 1] };

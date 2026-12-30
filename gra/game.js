@@ -1,16 +1,17 @@
 // Gra - walk through the flat in first person
-// v3.4 (2026-12-29)
+// v3.5 (2026-12-30)
 // Author: Marcin Lechowicz
 import * as THREE from 'three';
-import { mat, makeTextures, T } from './furniture.js?v=3.4';
-import { ROOMS, BLOCKS, HOLES, DOORS, SUN } from './plan.js?v=3.4';
-import { Hunt, knock } from './hunt.js?v=3.4';
-import { Weather, NAMES } from './weather.js?v=3.4';
-import { VIEW } from './view.js?v=3.4';
-import { Props } from './props.js?v=3.4';
-import { Kids } from './kids.js?v=3.4';
-import { MODEL } from './model.js?v=3.4';
-const VERSION = 'v3.4 (2026-12-29)', AUTHOR = 'Marcin Lechowicz'; console.log(`Gra ${VERSION} - ${AUTHOR}`);
+import { mat, makeTextures, T } from './furniture.js?v=3.5';
+import { ROOMS, BLOCKS, HOLES, DOORS, SUN } from './plan.js?v=3.5';
+import { Hunt, knock } from './hunt.js?v=3.5';
+import { Weather, NAMES } from './weather.js?v=3.5';
+import { VIEW } from './view.js?v=3.5';
+import { Props } from './props.js?v=3.5';
+import { Kids } from './kids.js?v=3.5';
+import { Dog } from './dog.js?v=3.5';
+import { MODEL } from './model.js?v=3.5';
+const VERSION = 'v3.5 (2026-12-30)', AUTHOR = 'Marcin Lechowicz'; console.log(`Gra ${VERSION} - ${AUTHOR}`);
 const $ = id => document.getElementById(id), BODY = 17, EYE = { adult: 165, child: 120 }, touch = matchMedia('(pointer:coarse)').matches;
 $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 
@@ -18,7 +19,7 @@ $('ver').textContent = `${VERSION} · ${AUTHOR}`;
 // Same tone curve as in the room planner, only for the final picture
 THREE.ShaderChunk.colorspace_fragment += '\n#ifdef TONE_MAPPING\n{ vec3 q = clamp(gl_FragColor.rgb, 0., 1.); q = mix(q, q*q*(3.-2.*q), .45); float g = dot(q, vec3(.3,.59,.11)); gl_FragColor.rgb = mix(vec3(g), q, 1.12); }\n#endif';
 let R, S = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, 1, .05, 400), U = { night: { value: 0 }, mD: { value: 1 }, mE: { value: 1 }, ref: { value: 1 } }, sun, weather, glow, M, night = 0, dirty = 2, pr = Math.min(devicePixelRatio || 1, 2);
-let props, things, kids; const doors = new Map(), light = {}, envs = {};
+let props, things, kids, dog; const doors = new Map(), light = {}, envs = {};
 async function load() {
   const z = Uint8Array.from(atob(MODEL), c => c.charCodeAt(0)), b = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), n = new DataView(b).getUint32(0, true); M = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); M.b = b; M.o = 4 + n + (4 - n % 4) % 4;
 }
@@ -92,7 +93,7 @@ function step(dt) {
 let oops = false, hunt = null, last = 0, slow = 16, run = true, seen = '';
 function place() { cam.position.set(w.x / 100, w.at / 100, w.z / 100); cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); cam.updateMatrixWorld(); }
 function frame(t) {
-  requestAnimationFrame(frame); if (!run) return; const dt = Math.min(.1, (t - last) / 1000); last = t; if (weather.update(dt)) dirty = Math.max(dirty, 1); const was = dirty; if ($('big').hidden) { step(dt); if (hunt) { place(); try { props.update(dt); hunt.update(dt); kids.update(dt, hunt.state === 'play'); } catch (e) { if (!oops) console.error(e); oops = true; } } } if (dirty <= 0) return; dirty--; place(); R.render(S, cam);
+  requestAnimationFrame(frame); if (!run) return; const dt = Math.min(.1, (t - last) / 1000); last = t; if (weather.update(dt)) dirty = Math.max(dirty, 1); const was = dirty; if ($('big').hidden) { step(dt); if (hunt) { place(); try { props.update(dt); hunt.update(dt); kids.update(dt, hunt.state === 'play'); dog.update(dt, hunt.state === 'play'); } catch (e) { if (!oops) console.error(e); oops = true; } } } if (dirty <= 0) return; dirty--; place(); R.render(S, cam);
   if (was > 0 && dt < .1) { slow = slow * .95 + dt * 50; if (slow > 34 && pr > 1) { pr = Math.max(1, pr - .5); slow = 16; size(); } } const call = hunt && hunt.street.near(), k = call ? null : near(), id = call ? 'call' : k ? k.id + k.isOpen : ''; if (id !== seen) { seen = id; $('door').hidden = !k && !call; if (call) $('door').textContent = 'Odbierz domofon' + (touch ? '' : ' (E)'); if (k) $('door').textContent = (k.isOpen ? 'Zamknij ' : 'Otwórz ') + (k.win ? 'okno' : 'drzwi') + (touch ? '' : ' (E)'); } dot();
 }
 /* ---------- doors ---------- */
@@ -120,7 +121,7 @@ function controls() {
   cv.addEventListener('pointerdown', e => down(e)); $('slap').addEventListener('pointerdown', e => { hunt.slap(); down(e, 1); }); for (const o of [cv, $('slap')]) { o.addEventListener('pointermove', move); o.addEventListener('pointerup', e => up(e)); o.addEventListener('pointercancel', e => up(e, 1)); o.addEventListener('contextmenu', e => e.preventDefault()); } document.addEventListener('gesturestart', e => e.preventDefault()); release = () => { P.clear(); rest(); };
   const K = new Set(), D = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }, go = () => { let x = 0, y = 0; for (const k of K) { x += D[k][0]; y += D[k][1]; } w.mx = x; w.my = y; };
   addEventListener('keydown', e => { if (e.key === 'Escape') return big(false); if (!$('big').hidden || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return; w.fast = e.shiftKey; if (D[e.code]) { e.preventDefault(); K.add(e.code); go(); } else if (e.code === 'KeyE' && !e.repeat) use(); else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) hunt.slap(); } else if (e.code === 'KeyM' && !e.repeat) big(true); }); addEventListener('keyup', e => { w.fast = e.shiftKey; if (K.delete(e.code)) go(); }); addEventListener('blur', () => { K.clear(); go(); });
-  $('door').onclick = use; $('night').onclick = () => { setNight(night ? 0 : 1); env(room); }; $('tall').onclick = () => { const c = w.eye === EYE.adult; w.eye = c ? EYE.child : EYE.adult; $('tall').textContent = c ? 'Dziecko' : 'Dorosły'; }; $('mini').onclick = () => big(true); $('close').onclick = () => big(false); $('kd').onclick = () => { kids.show(!kids.on); $('kd').textContent = 'Dzieci: ' + (kids.on ? 'są' : 'nie ma'); }; $('wx').onclick = () => { const k = Object.keys(NAMES), n = k[(k.indexOf(weather.pick) + 1) % k.length]; weather.choose(n); $('wx').textContent = 'Pogoda: ' + NAMES[n]; }; $('wins').onclick = () => { const on = !allOpen(); sash('', on); big(false); toast(on ? 'Wszystkie okna otwarte.' : 'Wszystkie okna zamknięte.'); };
+  $('door').onclick = use; $('night').onclick = () => { setNight(night ? 0 : 1); env(room); }; $('tall').onclick = () => { const c = w.eye === EYE.adult; w.eye = c ? EYE.child : EYE.adult; $('tall').textContent = c ? 'Dziecko' : 'Dorosły'; }; $('mini').onclick = () => big(true); $('close').onclick = () => big(false); $('kd').onclick = () => { kids.show(!kids.on); $('kd').textContent = 'Dzieci: ' + (kids.on ? 'są' : 'nie ma'); }; $('dg').onclick = () => { dog.show(!dog.on); if (!dog.on) dog.drop(); dirty = 2; $('dg').textContent = 'Pies: ' + (dog.on ? 'jest' : 'nie ma'); }; $('wx').onclick = () => { const k = Object.keys(NAMES), n = k[(k.indexOf(weather.pick) + 1) % k.length]; weather.choose(n); $('wx').textContent = 'Pogoda: ' + NAMES[n]; }; $('wins').onclick = () => { const on = !allOpen(); sash('', on); big(false); toast(on ? 'Wszystkie okna otwarte.' : 'Wszystkie okna zamknięte.'); };
 }
 /* ---------- map ---------- */
 const VB = '-190 -45 1000 1400'; let me;
@@ -132,6 +133,6 @@ function go(k) { const r = ROOMS[k]; let [x, z, a] = r.go; if (!free(x, z)) { le
 function maps() { for (const [id, n] of [['mini', 0], ['bigmap', 1]]) $(id).innerHTML = `<svg viewBox="${VB}" ${n ? '' : 'aria-hidden="true"'}>${plan(n)}${`<circle class="fd" r="${n ? 24 : 44}" style="display:none"/>`.repeat(2)}<g class="me"><path d="M0 -${n ? 46 : 90} L${n ? 28 : 56} ${n ? 30 : 60} L0 ${n ? 14 : 28} L-${n ? 28 : 56} ${n ? 30 : 60} Z"/></g></svg>`; me = document.querySelectorAll('.me'); const f = e => { const g = e.target.closest('.rm'); if (!g) return; if (hunt.state === 'play') { big(false); return toast('W czasie polowania chodzisz pieszo.'); } go(g.dataset.r); }; $('bigmap').onclick = f; $('bigmap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(e); } }; }
 
 try {
-  await new Promise(r => setTimeout(r, 30)); const [views] = await Promise.all([Promise.all([outside(0), outside(1)]), load()]); makeTextures(); T.onload = () => dirty = 2; scene(views); maps(); controls(); setNight(0); $('load').remove(); $('ui').hidden = false; $('tips').innerHTML = touch ? '<li>Lewy kciuk, w dowolnym miejscu na dole: góra i dół to chodzenie, boki to skręcanie.</li><li>Prawy kciuk: rozglądanie. Blisko rybika widok sam się na niego ustawia.</li><li>W zamknięte drzwi wystarczy wejść.</li><li>Uderzasz przyciskiem „Klap!” albo stukając w podłogę.</li><li>Zamknij drzwi, żeby odciąć rybikowi drogę.</li>' : '<li>Chodzenie: W A S D lub strzałki, Shift: bieg.</li><li>Rozglądanie: przeciągnij myszą.</li><li>Uderzenie: spacja albo kliknięcie w podłogę.</li><li>Zamknij drzwi (E), żeby odciąć rybikowi drogę.</li>'; const rads = RADS.map((r, i) => new THREE.Box3(new THREE.Vector3(r[0] / 100, i === 6 ? .55 : .14, r[1] / 100), new THREE.Vector3(r[2] / 100, i === 6 ? 1.73 : .745, r[3] / 100))); props = new Props({ list: M.props, groups: things, solids: M.solids, doors, w, light, room: roomAt, rads, dirty: () => dirty = 2, moved: () => R.shadowMap.needsUpdate = true, sound: (k, v, p) => knock(k, v, p, w) }); hunt = new Hunt({ scene: S, cam, w, doors, solids: M.solids, touch, toast, dirty: () => dirty = 2, go, room: () => room, rads: rads, props }); hunt.street.rain = () => weather.v[4]; kids = hunt.kids = new Kids({ scene: S, w, hunt, cam, doors, props, dirty: () => dirty = 2 }); requestAnimationFrame(frame); hunt.street.rain = () => weather.v[4];
-  window.game = { get weather() { return weather; }, get props() { return props; }, get kids() { return kids; }, hunt, place, w, S, R, cam, doors, light, free, go, toggle, near, step, setNight, env, draw() { place(); R.render(S, cam); dot(); }, set run(v) { run = v; }, get room() { return room; }, get exp() { return exp; } };
+  await new Promise(r => setTimeout(r, 30)); const [views] = await Promise.all([Promise.all([outside(0), outside(1)]), load()]); makeTextures(); T.onload = () => dirty = 2; scene(views); maps(); controls(); setNight(0); $('load').remove(); $('ui').hidden = false; $('tips').innerHTML = touch ? '<li>Lewy kciuk, w dowolnym miejscu na dole: góra i dół to chodzenie, boki to skręcanie.</li><li>Prawy kciuk: rozglądanie. Blisko rybika widok sam się na niego ustawia.</li><li>W zamknięte drzwi wystarczy wejść.</li><li>Uderzasz przyciskiem „Klap!” albo stukając w podłogę.</li><li>Zamknij drzwi, żeby odciąć rybikowi drogę.</li>' : '<li>Chodzenie: W A S D lub strzałki, Shift: bieg.</li><li>Rozglądanie: przeciągnij myszą.</li><li>Uderzenie: spacja albo kliknięcie w podłogę.</li><li>Zamknij drzwi (E), żeby odciąć rybikowi drogę.</li>'; const rads = RADS.map((r, i) => new THREE.Box3(new THREE.Vector3(r[0] / 100, i === 6 ? .55 : .14, r[1] / 100), new THREE.Vector3(r[2] / 100, i === 6 ? 1.73 : .745, r[3] / 100))); props = new Props({ list: M.props, groups: things, solids: M.solids, doors, w, light, room: roomAt, rads, dirty: () => dirty = 2, moved: () => R.shadowMap.needsUpdate = true, sound: (k, v, p) => knock(k, v, p, w) }); hunt = new Hunt({ scene: S, cam, w, doors, solids: M.solids, touch, toast, dirty: () => dirty = 2, go, room: () => room, rads: rads, props }); hunt.street.rain = () => weather.v[4]; kids = hunt.kids = new Kids({ scene: S, w, hunt, cam, doors, props, dirty: () => dirty = 2 }); dog = kids.dog = new Dog({ scene: S, w, hunt, kids, cam, dirty: () => dirty = 2, bark: (x, z) => knock('dog', 2.2, { x: x / 100, z: z / 100 }, w) }); requestAnimationFrame(frame); hunt.street.rain = () => weather.v[4];
+  window.game = { get weather() { return weather; }, get props() { return props; }, get kids() { return kids; }, get dog() { return dog; }, hunt, place, w, S, R, cam, doors, light, free, go, toggle, near, step, setNight, env, draw() { place(); R.render(S, cam); dot(); }, set run(v) { run = v; }, get room() { return room; }, get exp() { return exp; } };
 } catch (e) { console.error(e); $('load').textContent = 'Nie udało się uruchomić gry. Odśwież stronę albo otwórz ją w nowszej przeglądarce.'; }
